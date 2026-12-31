@@ -1,7 +1,7 @@
 #pragma once
 // The SIP Pager: one process on the board's Qt event loop.
 //   keys (evdev) -> nurse calls (nurse_call.hpp) -> SIP calls (sip_phone.hpp)
-//   pages (incoming SIP calls) -> the speaker, with the amplifier's relay on
+//   pages (incoming SIP calls) -> the speaker (the amplifier is always on)
 //   the screen (480 x 272, linuxfb), the menu, the web panel (its own thread)
 #include "call_log.hpp"
 #include "config.hpp"
@@ -11,7 +11,6 @@
 #include "mqtt.hpp"
 #include "patient.hpp"
 #include "nurse_call.hpp"
-#include "relay.hpp"
 #include "screen_model.hpp"
 #include "sip_phone.hpp"
 #include "ui/views.hpp"
@@ -86,7 +85,6 @@ private:
     CallLog log_;
     nurse_call::Board board_;
     sip::Phone phone_;
-    Relay relay_;
     Keys keys_;
     keys::Filter keyFilter_;
     std::vector<QSocketNotifier*> notifiers_;
@@ -94,7 +92,7 @@ private:
     std::unique_ptr<web::Server> web_;
     ScreenWindow window_;
     ui::Fonts fonts_;
-    QTimer iterateTimer_, tickTimer_, holdTimer_, relayOffTimer_;
+    QTimer iterateTimer_, tickTimer_, holdTimer_;
 
     // The call this pager placed: for its log entry.
     bool calling_ = false;

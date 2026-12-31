@@ -15,7 +15,7 @@ VERSION ?= 2.0.0
 CROSS ?=
 PKG_CONFIG ?= pkg-config
 SOURCES = src/app.cpp src/auth.cpp src/call_log.cpp src/config.cpp src/keys.cpp src/main.cpp src/mqtt.cpp src/plugins.cpp \
-          src/relay.cpp src/screen_model.cpp src/sip_phone.cpp src/sip_rules.cpp src/system.cpp src/texts.cpp \
+          src/screen_model.cpp src/sip_phone.cpp src/sip_rules.cpp src/system.cpp src/texts.cpp \
           src/web_server.cpp src/ui/views.cpp
 WARNINGS = -Wall -Wextra -Wno-deprecated-declarations
 DEFINES = -DSIPPAGER_VERSION=\"$(VERSION)\"

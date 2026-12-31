@@ -52,7 +52,7 @@ ln -s ../../fonts/Vazir-Bold.ttf "$stage/opt/sippager/web/fonts/Vazir-Bold.ttf"
 if [ -d "$here/os-image/overlay" ]; then cp -a "$here/os-image/overlay/." "$stage/"; fi
 
 # The libraries the program loads (Qt is inside it), amixer for the codec's
-# mixer, and gpiod to test the relay by hand. linphone-common holds the SIP
+# mixer, and gpiod to test the IO board's outputs (P1-P4, the RGB) by hand. linphone-common holds the SIP
 # address grammars (/usr/share/belr/grammars): without it linphone aborts at
 # the first call ("Unable to load Identity Address grammar", test bench
 # 2026-12-31); liblinphone11t64 does not pull it in. libpaho-mqtt1.3: the

@@ -152,7 +152,6 @@ async function loadStatus() {
   facts($('netFacts'), [['رابط', s.network.interface], ['نشانی', s.network.address], ['ماسک', s.network.netmask], ['دروازه', s.network.gateway], ['MAC', s.network.mac]]);
   facts($('deviceFacts'), [
     ['روشن از', duration(s.uptime)], ['کرنل', s.kernel], ['سریال', s.serial],
-    ['رله', s.relay.open ? (s.relay.on ? 'وصل' : 'قطع') : s.relay.error ? 'باز نشد: ' + s.relay.error : 'در تنظیمات خاموش است'],
     ['کلیدها', (s.keys || []).join('، ') || 'دستگاه کلیدی پیدا نشد'],
     ['کارت صدا', (s.sound_devices || []).join('، ')],
   ]);
@@ -331,13 +330,6 @@ const FORMS = {
         field('display.brightness', 'روشنایی', 'range', { min: 10, unit: '٪' }),
         field('display.dim_brightness', 'روشنایی در حالت کم‌نور', 'range', { min: 0, unit: '٪' }),
         field('display.dim_after_seconds', 'کم‌نور پس از (ثانیه، ۰ = هرگز)', 'number', { min: 0, max: 3600 }),
-      ]),
-      fieldset('رله (آمپلی‌فایر)', [
-        field('relay.enabled', 'رله روشن', 'check', { wide: true }),
-        field('relay.chip', 'تراشهٔ GPIO', 'text'),
-        field('relay.line', 'خط', 'number', { min: 0, max: 1023 }),
-        field('relay.active_low', 'فعال با صفر', 'check'),
-        field('relay.hold_seconds', 'خاموش پس از پایان صدا (ثانیه)', 'number', { min: 0, max: 60 }),
       ]),
       actions(),
     ];

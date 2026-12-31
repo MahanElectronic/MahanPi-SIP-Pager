@@ -15,12 +15,16 @@ rebuilt for **Ubuntu 24.04** and the **6.12 kernel** on the Allwinner V3s
   unanswered call is hung up after `ring_timeout_seconds` and dialled again
   after `redial_seconds` until a nurse answers or the call is cancelled.
   Done cancels Call and Pillow, CPR Done cancels CPR, WC cancel cancels WC.
+  For now the device tree reports only Call, CPR, Done and CPR Done: the IO
+  board's three opto inputs (WC, Under Pillow, WC cancel) give a voltage that
+  changes from board to board, so they are left out until the next IO board
+  takes them to GPIOs (with the same key codes, 1, 28 and 103).
   The call keys (Call, CPR) have no hold action, so a long press never makes
   a wrong call; Done and CPR Done act on release, or at once when they cancel
   a call that is on.
 - **Pages.** An incoming SIP call from an allowed number (from the pager's own
-  SIP server only, by default) is answered at once on the speaker; the
-  amplifier's relay is on while there is sound. Other callers are declined.
+  SIP server only, by default) is answered at once on the speaker (the
+  amplifier is always on). Other callers are declined.
 - **The screen.** The patient (name, room, bed, doctor) with a red badge for
   an allergy and an amber one for a blood sugar risk, the clock and the
   Jalali and Gregorian date; a red line when SIP or the network is down, so
@@ -185,4 +189,3 @@ them all. Some that are only in the file:
   8883), `tls`, `ca_file`, `username`, `password`, `topic`, `status_topic`,
   `error_topic`
 - `audio.mixer_init`: amixer commands run at start (DAC 63, Mic1 capture on)
-- `relay`: GPIO chip and line of the amplifier relay (PB3: `1c20800.pinctrl` 35)

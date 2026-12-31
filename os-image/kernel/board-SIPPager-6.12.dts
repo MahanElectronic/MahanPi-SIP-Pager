@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR X11)
 /*
  * The MahanPi SIP Pager (nurse call pager), for Linux 6.12: V3s, SD card,
- * Ethernet, codec, LRADC keys, one relay and a 4.3-inch 480x272 parallel RGB
+ * Ethernet, codec, LRADC keys and a 4.3-inch 480x272 parallel RGB
  * panel driven by Linux itself (sun4i-drm: mixer0 -> tcon0 -> panel), not by
  * U-Boot. The wiring is that of the 5.2 device tree in "Old design".
  * Booted on a pager on 31 Dec 2026: panel, network, sound, relay, RTC and the
@@ -10,8 +10,22 @@
  * Kernel: config-6.12-SIPPager (DRM built in), patches 0001-0010, 0011
  * (sun8i-mixer without mod_rate) and 0012 (lradc: longer first delay).
  *
- * Relay: PB3, no node here: gpiochip0 line 35 for libgpiod, 35 in sysfs.
- * RGB666 uses PE0-PE19, PE23, PE24 only, so PB3 is free.
+ * No relay: the amplifier is always on (its Shutdown pin is tied high on
+ * the board, the user, 2026-12-31). PB3, the old relay line, is P3 now.
+ *
+ * The IO board (pager board J1 = MahanPi J10, J2 = J8; the user's schematics
+ * of 2026-12-31). No nodes here yet; the pins stay GPIO, gpiochip0 line =
+ * bank * 32 + pin:
+ *   P1 PB2 (34), P2 PB5 (37), P3 PB3 (35): J6 T1-T3, open collector outputs
+ *   P4 PG1 (193, SD1_CMD): J6 T4. P1-P4 are spare multipurpose relays
+ *     (access control, console or reading light, a solenoid valve...).
+ *   RGB: red PG4 (196, SD1_D2), green PG5 (197, SD1_D3), blue PG2 (194,
+ *     SD1_D0), lit when high.
+ *   NFC reader lamp PG3 (195, SD1_D1); PN532 on UART1, remote reader on
+ *     UART2 (RS232). NFC is an option.
+ *   PG0 (SD1_CLK): the board's heartbeat LED; on the IO board it also lights
+ *     the RGB white while low and drives pin 2 of both bedside RJ45s.
+ * RGB666 uses PE0-PE19, PE23, PE24 only, so these are free.
  * Off, as before: USB, I2C0, I2C1, SPI0, UART1, UART2 (6.12's default).
  * emac: the old "allwinner,leds-active-high" is what 6.12 does by default.
  */
@@ -161,7 +175,7 @@
 
 &pwm {
 	pinctrl-names = "default";
-	pinctrl-0 = <&pwm0_pin>, <&pwm1_pin>;	/* PB4 backlight, PB5 */
+	pinctrl-0 = <&pwm0_pin>;		/* PB4 backlight; PB5 stays GPIO (P2) */
 	status = "okay";
 };
 
@@ -242,25 +256,34 @@
 		voltage = <800000>;
 	};
 
+	/*
+	 * WC 1, Under Pillow 28 and wc cancel 103 are gone (the user, 2026-12-31):
+	 * the IO board's three opto inputs (J7 S1-S3, R23-R25) pull this line
+	 * through a P-channel MOSFET, so their voltage changes from board to
+	 * board by more than the 0.2 V between keys. The next IO board takes them
+	 * to GPIOs. Their voltages stay here as keys that do nothing: the driver
+	 * reports the nearest key, and without these a press near 1.0 or 1.2 V
+	 * on an old IO board would be read as CPR Done (0.8 V).
+	 */
 	button-1000 {
-		label = "WC";
-		linux,code = <1>;
+		label = "unused-1000";
+		linux,code = <240>;		/* KEY_UNKNOWN: the program ignores it */
 		channel = <0>;
 		debounce-interval = <100>;
 		voltage = <1000000>;
 	};
 
 	button-1200 {
-		label = "Under Pilow";
-		linux,code = <28>;
+		label = "unused-1200";
+		linux,code = <240>;		/* KEY_UNKNOWN: the program ignores it */
 		channel = <0>;
 		debounce-interval = <100>;
 		voltage = <1200000>;
 	};
 
 	button-1400 {
-		label = "wc cancel";
-		linux,code = <103>;
+		label = "unused-1400";
+		linux,code = <240>;		/* KEY_UNKNOWN: the program ignores it */
 		channel = <0>;
 		debounce-interval = <100>;
 		voltage = <1400000>;

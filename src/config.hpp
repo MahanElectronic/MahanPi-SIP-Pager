@@ -103,12 +103,6 @@ struct Settings {
     // The keys under the screen, left to right: the screen shows above each
     // what it does now. Empty: key names and their jobs in the footer instead.
     std::vector<int> softKeys = {115, 114, 353, 352};
-    // relay (the amplifier's power)
-    bool relayEnabled = true;
-    std::string relayChip = "1c20800.pinctrl";
-    int relayLine = 35;                 // PB3 (hardware.conf Relay_GPIO=35)
-    bool relayActiveLow = false;
-    int relayHoldSeconds = 2;
     // input
     std::string inputDevice;            // empty: every device with keys
     int debounceMs = 50;                // a key counts once down this long

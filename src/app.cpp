@@ -32,7 +32,6 @@ App::~App() {
     mqtt_.stop();                      // "offline"
     if (web_) web_->stop();
     phone_.stop();
-    relay_.close();
 }
 
 bool App::start() {
@@ -119,10 +118,6 @@ bool App::start() {
         }
         repaint();
     });
-    relayOffTimer_.setSingleShot(true);
-    QObject::connect(&relayOffTimer_, &QTimer::timeout, this, [this] {
-        if (!phone_.audioActive()) relay_.set(false);
-    });
 
     readPatient();
     lastActivity_ = time(nullptr);
@@ -143,12 +138,6 @@ void App::applySettings(const config::Settings& next, bool first) {
     menu_.updateSettings(next);
     applyAudio(next, first);
     sys::setBacklight(dimmed_ ? next.dimBrightness : next.brightness);
-    if (first || old.relayEnabled != next.relayEnabled || old.relayChip != next.relayChip ||
-        old.relayLine != next.relayLine || old.relayActiveLow != next.relayActiveLow) {
-        relay_.close();
-        if (next.relayEnabled && !relay_.open(next.relayChip, next.relayLine, next.relayActiveLow))
-            std::cerr << "relay: " << relay_.error() << std::endl;
-    }
     if (first || old.inputDevice != next.inputDevice || old.keys.size() != next.keys.size() ||
         old.menuKeys.size() != next.menuKeys.size() ||
         !std::equal(old.keys.begin(), old.keys.end(), next.keys.begin(), [](const auto& a, const auto& b) { return a.first == b.first; }))
@@ -533,13 +522,6 @@ void App::iterate() {
         }
         repaint();
     }
-    // The amplifier: on with a call's audio, off `hold_seconds` after.
-    if (phone_.audioActive()) {
-        relayOffTimer_.stop();
-        if (relay_.isOpen() && !relay_.on()) relay_.set(true);
-    } else if (relay_.on() && !relayOffTimer_.isActive()) {
-        relayOffTimer_.start(std::max(0, settings_.relayHoldSeconds) * 1000);
-    }
 }
 
 void App::onPhone(sip::Phone::Event event, const std::string& text) {
@@ -696,7 +678,6 @@ void App::updateStatus(time_t now) {
                      {"gateway", network_.gateway}, {"mac", network_.mac}}},
         {"today", {{"calls", log_.today(now, "call") + log_.today(now, "pillow") + log_.today(now, "wc") + log_.today(now, "cpr")},
                    {"pages", log_.today(now, "page")}, {"declined", log_.today(now, "declined")}}},
-        {"relay", {{"open", relay_.isOpen()}, {"on", relay_.on()}, {"error", relay_.error()}}},
         {"mqtt", {{"state", mqttWhy_.empty() ? mqttStates[static_cast<int>(mqtt_.state())] : "off"},
                   {"why", mqttWhy_}, {"error", mqtt_.error()}, {"broker", mqtt_.running() ? mqtt_.options().uri : std::string()},
                   {"topic", mqtt_.running() ? mqtt_.options().topic : std::string()}}},

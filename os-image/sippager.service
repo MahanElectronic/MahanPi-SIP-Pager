@@ -1,6 +1,6 @@
 # The SIP Pager: screen, keys, nurse calls, pages and the web panel.
-# It runs as root: it needs /dev/fb0, /dev/input, the relay's GPIO line,
-# the backlight and port 80. The screen comes up without a network; SIP
+# It runs as root: it needs /dev/fb0, /dev/input, the backlight and
+# port 80. The screen comes up without a network; SIP
 # registers when the network is there.
 [Unit]
 Description=MahanPi SIP Pager

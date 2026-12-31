@@ -161,7 +161,9 @@ Settings defaults() {
     // The pager on the test bench (6.12, 2026-12-31) has four keys, right
     // to left: CPR Done 352 (0.76-0.89 V), Done 353 (0.57-0.63 V), CPR 114
     // (0.35 V), Call 115 (0.13 V). WC, WC cancel and Under Pillow are not on
-    // its panel (outside units, by their voltages). Hold Done 5 s for the
+    // its panel: they are the IO board's opto inputs, out of the device tree
+    // for now (their voltage changes from board to board; the user,
+    // 2026-12-31). The next IO board takes them to GPIOs with these codes. Hold Done 5 s for the
     // menu; there Done is next, CPR Done is OK and Call is back (WC cancel
     // too, where there is one). CPR is never a menu key: it always calls.
     // Hold CPR Done 5 s for the patient's details (detailsKey).
@@ -337,12 +339,6 @@ Settings fromJson(const json& document) {
         if (t->find_first_of("#+") != std::string::npos) bad("mqtt.topic", "must not have # or +");
     if (s.mqttTopic.empty()) bad("mqtt.topic", "must not be empty");
 
-    const json& relay = section(document, "relay");
-    readBool(relay, "relay", "enabled", s.relayEnabled);
-    readString(relay, "relay", "chip", s.relayChip, 64);
-    readInt(relay, "relay", "line", s.relayLine, 0, 1023);
-    readBool(relay, "relay", "active_low", s.relayActiveLow);
-    readInt(relay, "relay", "hold_seconds", s.relayHoldSeconds, 0, 60);
 
     const json& input = section(document, "input");
     readString(input, "input", "device", s.inputDevice, 128);
@@ -400,8 +396,6 @@ json toJson(const Settings& s, bool withSecrets) {
                    {"mic_volume", s.micVolume}, {"mixer_init", s.mixerInit}}},
         {"display", {{"theme", s.theme}, {"brightness", s.brightness},
                      {"dim_after_seconds", s.dimAfterSeconds}, {"dim_brightness", s.dimBrightness}, {"soft_keys", s.softKeys}}},
-        {"relay", {{"enabled", s.relayEnabled}, {"chip", s.relayChip}, {"line", s.relayLine},
-                   {"active_low", s.relayActiveLow}, {"hold_seconds", s.relayHoldSeconds}}},
         {"input", {{"device", s.inputDevice}, {"debounce_ms", s.debounceMs}, {"settle_ms", s.settleMs}}},
         {"web", web},
     };

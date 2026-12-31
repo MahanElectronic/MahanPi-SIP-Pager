@@ -56,7 +56,7 @@ public:
     bool pageActive() const { return page_ != nullptr; }
     const std::string& pagePeer() const { return pagePeer_; }
     time_t pageSince() const { return pageSince_; }
-    // A call has its audio running (the amplifier's relay goes on).
+    // A call has its audio running.
     bool audioActive() const;
     std::vector<std::string> soundDevices() const;
     const std::string& error() const { return error_; }
