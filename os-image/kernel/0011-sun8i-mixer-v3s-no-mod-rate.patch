@@ -1,0 +1,15 @@
+--- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
++++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+@@ -675,7 +675,11 @@
+ 	.scaler_mask = 0x3,
+ 	.scanline_yuv = 2048,
+ 	.ccsc = CCSC_MIXER0_LAYOUT,
+-	.mod_rate = 150000000,
++	/*
++	 * No mod_rate: the V3s clock driver of this kernel selects the "de"
++	 * source pll-periph0 with 1, the chip wants 2, and the mixer then
++	 * hangs the bus. The device tree sets pll-video as the parent.
++	 */
+ };
+ 
+ static const struct sun8i_mixer_cfg sun20i_d1_mixer0_cfg = {

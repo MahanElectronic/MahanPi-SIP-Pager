@@ -10,7 +10,7 @@
 #                   the image
 #   --boot DIR      boot.scr, zImage, sun8i-v3s-licheepi-zero.dtb (built from
 #                   kernel/board-SIPPager-6.12.dts) and u-boot-sunxi-with-spl.bin
-#   --modules DIR   the modules of that zImage (6.12.121-MahanPi-SIPPager)
+#   --modules DIR   the modules of that zImage (the folder 6.12.121-MahanPi)
 #   --out FILE      the image (default build/sippager-<date>.img)
 #   after "--"      passed to build-image.sh as they are (--ssh-key FILE, --test)
 #
