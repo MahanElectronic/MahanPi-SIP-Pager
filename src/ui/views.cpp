@@ -1,0 +1,346 @@
+#include "views.hpp"
+
+namespace ui {
+namespace {
+constexpr qreal kFooterTop = 238;
+
+// The four keys sit right under the screen; their centres on the pager
+// (test bench photo, 2026-12-31, within a few pixels): 46, 176, 305, 434.
+// The bar is laid out by the keys' places, never mirrored for Persian.
+void softKeyBar(Canvas& c, const Model& m) {
+    footerRule(c, kFooterTop);
+    static const qreal fourKeys[] = {46, 176, 305, 434};
+    const size_t n = m.softKeys.size();
+    const qreal width = n == 4 ? 114 : std::min<qreal>(114, kWidth / n - 8);
+    const qreal top = kFooterTop + 4, height = kHeight - kFooterTop - 9;
+    for (size_t i = 0; i < n; ++i) {
+        const Model::SoftKey& k = m.softKeys[i];
+        const qreal centre = n == 4 ? fourKeys[i] : kWidth * (i + 0.5) / n;
+        const QRectF cell(std::clamp(centre - width / 2, 3.0, kWidth - 3 - width), top, width, height);
+        const QColor tint = k.alert >= 0 ? alertColour(k.alert) : color::accent();
+        c.p.save();
+        c.p.setRenderHint(QPainter::Antialiasing);
+        c.p.setPen(QPen(k.strong ? tint : color::keyBorder(), 1));
+        c.p.setBrush(k.strong ? tint : color::key());
+        if (k.label.empty()) c.p.setOpacity(0.45);
+        c.p.drawRoundedRect(cell.adjusted(0.5, 0.5, -0.5, -0.5), radius(6), radius(6));
+        // A small notch pointing at the key below.
+        QPolygonF notch;
+        notch << QPointF(centre - 5, cell.bottom()) << QPointF(centre + 5, cell.bottom()) << QPointF(centre, cell.bottom() + 4);
+        c.p.setPen(Qt::NoPen);
+        c.p.setBrush(k.strong ? tint : color::keyBorder());
+        c.p.drawPolygon(notch);
+        c.p.restore();
+        if (k.label.empty()) continue;
+        const QColor ink = k.strong ? (k.alert >= 0 ? QColor(Qt::white) : color::onAccent())
+                                    : k.alert >= 0 ? tint.lighter(135) : color::text();
+        const QRectF inside = cell.adjusted(4, 0, -4, 0);
+        if (k.sub.empty()) {
+            c.text(inside, qs(k.label), sized(c.fonts.bold, 12), ink, Canvas::Align::Center);
+        } else {
+            c.text(QRectF(inside.x(), inside.y() + 1, inside.width(), inside.height() * 0.56), qs(k.label),
+                   sized(c.fonts.bold, 11), ink, Canvas::Align::Center);
+            c.text(QRectF(inside.x(), inside.y() + inside.height() * 0.52, inside.width(), inside.height() * 0.46), qs(k.sub),
+                   sized(c.fonts.regular, 9), k.strong ? ink : color::dim(), Canvas::Align::Center);
+        }
+    }
+}
+
+void footer(Canvas& c, const Model& m) {
+    if (!m.softKeys.empty()) { softKeyBar(c, m); return; }
+    footerRule(c, kFooterTop);
+    qreal x = 16;
+    if (!m.notice.empty()) {
+        c.text(c.at(16, kFooterTop + 6, kWidth - 32, 22), qs(m.notice), sized(c.fonts.regular, 12), color::warning());
+        return;
+    }
+    for (const auto& [key, does] : m.keys) x += keyHint(c, x, kFooterTop + 7, qs(key), qs(does));
+    if (m.keys.empty() && !m.hint.empty())
+        c.text(c.at(16, kFooterTop + 6, kWidth - 32, 22), qs(m.hint), sized(c.fonts.regular, 12), color::dim());
+}
+
+void base(Canvas& c, const Model& m, const QString& iconName, QColor tone = QColor()) {
+    c.p.drawImage(QPointF(0, 0), backgroundImage());
+    header(c, iconName, qs(m.title), qs(m.status), toneColour(m.statusTone), tone);
+}
+
+void finish(Canvas& c, const Model& m) {
+    footer(c, m);
+    if (classic()) classicFrame(c.p);
+}
+
+// ---------------------------------------------------------------- Home
+void paintHome(Canvas& c, const Model& m) {
+    base(c, m, "phone");
+    // The clock card at the start edge.
+    const QRectF clockCard = c.at(12, 50, 236, 178);
+    card(c, clockCard);
+    if (classic()) goldRule(c.p, clockCard.left() + 18, clockCard.right() - 18, clockCard.top() + 118);
+    else c.p.fillRect(QRectF(clockCard.left() + 18, clockCard.top() + 118, clockCard.width() - 36, 1), color::cardBorder());
+    c.text(c.at(12, 58, 236, 76), qs(m.clock), sized(c.fonts.bold, 60), color::title(), Canvas::Align::Center, Qt::ElideNone, true);
+    c.text(c.at(20, 136, 220, 30), qs(m.jalali), sized(c.fonts.bold, 17), color::text(), Canvas::Align::Center);
+    c.text(c.at(20, 180, 220, 26), qs(m.gregorian), sized(c.fonts.regular, 14), color::dim(), Canvas::Align::Center);
+
+    // Three cards at the end edge.
+    static const char* const icons[] = {"phone", "network", "log"};
+    for (size_t i = 0; i < m.cards.size() && i < 3; ++i) {
+        const qreal y = 50 + i * 61.0;
+        const QRectF r = c.at(258, y, 210, 55);
+        card(c, r);
+        const std::string& iconName = m.cards[i].icon.empty() ? icons[i] : m.cards[i].icon;
+        icon(c.p, qs(iconName), c.at(270, y + 15.5, 24, 24), color::iconIdle(), c.rtl);
+        c.text(c.at(304, y + 6, 156, 20), qs(m.cards[i].label), sized(c.fonts.regular, 12), color::dim());
+        c.text(c.at(304, y + 25, 156, 26), qs(m.cards[i].value), sized(c.fonts.bold, 16), color::text(),
+               Canvas::Align::Start, Qt::ElideRight, m.cards[i].ltrValue);
+    }
+    finish(c, m);
+}
+
+// ---------------------------------------------------------------- Alert
+void paintAlert(Canvas& c, const Model& m) {
+    const QColor tone = alertColour(m.alert);
+    c.p.drawImage(QPointF(0, 0), backgroundImage());
+    // The screen takes the call's colour; CPR flashes.
+    QColor wash = tone.darker(m.flash ? 230 : 330);
+    wash.setAlpha(225);
+    c.p.fillRect(QRectF(0, 0, kWidth, kHeight), wash);
+    QRadialGradient glow(c.at(QPointF(116, 140)), 240);
+    QColor bright = tone;
+    bright.setAlpha(m.flash ? 120 : 60);
+    glow.setColorAt(0, bright);
+    glow.setColorAt(1, QColor(0, 0, 0, 0));
+    c.p.fillRect(QRectF(0, 0, kWidth, kHeight), glow);
+    header(c, alertIcon(m.alert), qs(m.title), qs(m.status), toneColour(m.statusTone), tone);
+
+    // The call's sign: a large disc with its icon, and rings around it.
+    const QPointF centre = c.at(QPointF(112, 136));
+    c.p.save();
+    c.p.setRenderHint(QPainter::Antialiasing);
+    for (int ring = 0; ring < 2; ++ring) {
+        QColor line = tone.lighter(130);
+        line.setAlpha(m.flash ? 150 - ring * 60 : 70 - ring * 30);
+        c.p.setPen(QPen(line, 2));
+        c.p.setBrush(Qt::NoBrush);
+        c.p.drawEllipse(centre, 66.0 + ring * 12, 66.0 + ring * 12);
+    }
+    QRadialGradient disc(centre - QPointF(18, 18), 90);
+    disc.setColorAt(0, tone.lighter(135));
+    disc.setColorAt(1, tone.darker(150));
+    c.p.setPen(classic() ? QPen(color::gold(200), 1.5) : QPen(Qt::NoPen));
+    c.p.setBrush(disc);
+    c.p.drawEllipse(centre, 56, 56);
+    c.p.restore();
+    icon(c.p, alertIcon(m.alert), QRectF(centre.x() - 32, centre.y() - 32, 64, 64), Qt::white, c.rtl);
+
+    // Its name, what the phone is doing, and how long it has been on.
+    c.text(c.at(206, 52, 262, 50), qs(m.alertTitle), sized(c.fonts.bold, 34), Qt::white);
+    c.text(c.at(206, 102, 262, 28), qs(m.phase), sized(c.fonts.bold, 17), tone.lighter(160));
+    c.text(c.at(206, 130, 262, 24), qs(m.detail), sized(c.fonts.regular, 14), QColor(255, 255, 255, 190));
+    const QRectF timer = c.at(206, 160, 150, 44);
+    card(c, timer, tone.lighter(120), QColor(0, 0, 0, 90));
+    c.text(timer, qs(m.elapsed), sized(c.fonts.bold, 26), Qt::white, Canvas::Align::Center, Qt::ElideNone, true);
+
+    // The other calls that are on.
+    qreal x = 206;
+    for (size_t i = 0; i < m.others.size() && i < m.otherNames.size(); ++i) {
+        const QFont font = sized(c.fonts.bold, 12);
+        const qreal width = QFontMetricsF(font).horizontalAdvance(qs(m.otherNames[i])) + 34;
+        if (x + width > kWidth - 10) break;
+        const QRectF chipRect = c.at(x, 210, width, 22);
+        const QColor other = alertColour(m.others[i]);
+        card(c, chipRect, other, other.darker(260));
+        icon(c.p, alertIcon(m.others[i]), c.at(x + 6, 213, 16, 16), Qt::white, c.rtl);
+        c.text(c.at(x + 26, 210, width - 30, 22), qs(m.otherNames[i]), font, Qt::white, Canvas::Align::Start, Qt::ElideNone);
+        x += width + 6;
+    }
+    finish(c, m);
+}
+
+// ---------------------------------------------------------------- Page
+void paintPage(Canvas& c, const Model& m) {
+    base(c, m, "speaker", color::turquoise());
+    const QPointF centre = c.at(QPointF(112, 136));
+    c.p.save();
+    c.p.setRenderHint(QPainter::Antialiasing);
+    for (int wave = 0; wave < 3; ++wave) {
+        QColor line = color::turquoise();
+        line.setAlpha(150 - wave * 45);
+        c.p.setPen(QPen(line, 2, Qt::SolidLine, Qt::RoundCap));
+        c.p.setBrush(Qt::NoBrush);
+        const qreal r = 64 + wave * 11;
+        const int start = -40 * 16;   // the side the speaker's own waves face
+        c.p.drawArc(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r), start, 80 * 16);
+    }
+    QRadialGradient disc(centre - QPointF(18, 18), 90);
+    disc.setColorAt(0, color::turquoise().lighter(125));
+    disc.setColorAt(1, color::turquoise().darker(190));
+    c.p.setPen(classic() ? QPen(color::gold(200), 1.5) : QPen(Qt::NoPen));
+    c.p.setBrush(disc);
+    c.p.drawEllipse(centre, 56, 56);
+    c.p.restore();
+    icon(c.p, "speaker", QRectF(centre.x() - 32, centre.y() - 32, 64, 64), Qt::white, c.rtl);
+    c.text(c.at(206, 56, 262, 46), qs(m.pageTitle), sized(c.fonts.bold, 32), color::title());
+    c.text(c.at(206, 104, 262, 30), qs(m.pageFrom), sized(c.fonts.bold, 18), color::text());
+    const QRectF timer = c.at(206, 144, 150, 44);
+    card(c, timer);
+    c.text(timer, qs(m.pageTime), sized(c.fonts.bold, 26), color::text(), Canvas::Align::Center, Qt::ElideNone, true);
+    c.text(c.at(206, 196, 262, 24), qs(m.pageNote), sized(c.fonts.regular, 13), color::success());
+    finish(c, m);
+}
+
+// ---------------------------------------------------------------- Menu
+void paintMenu(Canvas& c, const Model& m) {
+    base(c, m, "gear");
+    constexpr size_t visible = 5;
+    constexpr qreal rowHeight = 36, top = 48;
+    const size_t first = m.selected < visible ? 0 : m.selected - visible + 1;
+    for (size_t i = first; i < m.rows.size() && i < first + visible; ++i) {
+        const qreal y = top + (i - first) * (rowHeight + 1.5);
+        const QRectF r = c.at(12, y, kWidth - 24, rowHeight);
+        const bool selected = i == m.selected;
+        if (selected) {
+            QLinearGradient fill(c.at(QPointF(12, 0)), c.at(QPointF(kWidth - 12, 0)));
+            fill.setColorAt(0, color::selectedStart());
+            fill.setColorAt(1, color::selectedEnd());
+            c.p.save();
+            c.p.setRenderHint(QPainter::Antialiasing);
+            c.p.setPen(Qt::NoPen);
+            c.p.setBrush(fill);
+            c.p.drawRoundedRect(r, radius(9), radius(9));
+            c.p.restore();
+        } else {
+            card(c, r);
+        }
+        const QColor ink = selected ? color::onAccent() : color::text();
+        icon(c.p, qs(m.rows[i].icon), c.at(24, y + 7, 22, 22), selected ? ink : color::iconIdle(), c.rtl);
+        c.text(c.at(56, y, 250, rowHeight), qs(m.rows[i].label), sized(c.fonts.bold, 15), ink);
+        if (!m.rows[i].value.empty())
+            c.text(c.at(300, y, kWidth - 24 - 300 - 4, rowHeight), qs(m.rows[i].value), sized(c.fonts.regular, 14),
+                   selected ? ink : color::dim(), Canvas::Align::End);
+    }
+    if (m.rows.size() > visible) {
+        // A thin bar at the end edge: where the shown rows are in the list.
+        const qreal track = visible * (rowHeight + 1.5) - 1.5;
+        c.p.fillRect(c.at(kWidth - 8, top, 3, track), color::chip());
+        c.p.fillRect(c.at(kWidth - 8, top + track * first / m.rows.size(), 3, track * visible / m.rows.size()), color::accent());
+    }
+    finish(c, m);
+}
+
+void paintEdit(Canvas& c, const Model& m) {
+    base(c, m, qs(m.editIcon));
+    const QRectF panel = c.at(40, 58, kWidth - 80, 166);
+    card(c, panel);
+    c.text(c.at(56, 66, kWidth - 112, 30), qs(m.editLabel), sized(c.fonts.bold, 17), color::text(), Canvas::Align::Center);
+    c.text(c.at(56, 98, kWidth - 112, 60), qs(m.editText), sized(c.fonts.bold, 46), color::title(), Canvas::Align::Center,
+           Qt::ElideNone, true);
+    // The bar: ten steps, filled up to the value, from the start edge.
+    const qreal left = 70, width = kWidth - 140, y = 176;
+    for (int step = 0; step < 10; ++step) {
+        const qreal w = (width - 9 * 4) / 10;
+        const QRectF cell = c.at(left + step * (w + 4), y, w, 14);
+        const bool lit = m.editValue >= (step + 1) * 10;
+        c.p.save();
+        c.p.setRenderHint(QPainter::Antialiasing);
+        c.p.setPen(Qt::NoPen);
+        if (lit) {
+            QLinearGradient fill(cell.topLeft(), cell.bottomRight());
+            fill.setColorAt(0, color::selectedStart());
+            fill.setColorAt(1, color::selectedEnd());
+            c.p.setBrush(fill);
+        } else {
+            c.p.setBrush(color::chip());
+        }
+        c.p.drawRoundedRect(cell, radius(3), radius(3));
+        c.p.restore();
+    }
+    finish(c, m);
+}
+
+void paintInfo(Canvas& c, const Model& m) {
+    base(c, m, "info");
+    constexpr size_t visible = 5;
+    constexpr qreal rowHeight = 36, top = 48;
+    if (m.info.empty()) {
+        c.paragraph(c.at(30, 90, kWidth - 60, 80), qs(m.empty), sized(c.fonts.regular, 16), color::dim());
+    }
+    for (size_t i = m.scroll; i < m.info.size() && i < m.scroll + visible; ++i) {
+        const qreal y = top + (i - m.scroll) * (rowHeight + 1.5);
+        card(c, c.at(12, y, kWidth - 24, rowHeight));
+        qreal labelStart = 24;
+        if (!m.info[i].icon.empty()) {
+            icon(c.p, qs(m.info[i].icon), c.at(22, y + 8, 20, 20), color::iconIdle(), c.rtl);
+            labelStart = 52;
+        }
+        c.text(c.at(labelStart, y, 170 - (labelStart - 24), rowHeight), qs(m.info[i].label), sized(c.fonts.regular, 13), color::dim());
+        c.text(c.at(196, y, kWidth - 24 - 196 - 8, rowHeight), qs(m.info[i].value), sized(c.fonts.bold, 14), color::text(),
+               Canvas::Align::End, Qt::ElideMiddle, m.info[i].ltrValue);
+    }
+    if (m.info.size() > visible) {
+        // A thin bar at the end edge: where the shown rows are in the list.
+        const qreal track = visible * (rowHeight + 1.5) - 1.5;
+        const qreal thumb = track * visible / m.info.size();
+        const qreal at = track * m.scroll / m.info.size();
+        c.p.fillRect(c.at(kWidth - 8, top, 3, track), color::chip());
+        c.p.fillRect(c.at(kWidth - 8, top + at, 3, thumb), color::accent());
+    }
+    finish(c, m);
+}
+
+void paintDialog(Canvas& c, const Model& m, const QString& iconName) {
+    base(c, m, iconName);
+    const QColor tone = toneColour(m.dialogTone);
+    const QRectF panel = c.at(50, 58, kWidth - 100, 166);
+    card(c, panel, color::dialogBorder(), color::dialogCard());
+    badge(c, c.at(kWidth / 2 - 22, 70, 44, 44), qs(m.dialogIcon), tone);
+    c.text(c.at(60, 120, kWidth - 120, 32), qs(m.dialogTitle), sized(c.fonts.bold, 18), color::title(), Canvas::Align::Center);
+    c.paragraph(c.at(64, 154, kWidth - 128, 62), qs(m.dialogBody), sized(c.fonts.regular, 14), color::body());
+    finish(c, m);
+}
+}
+
+QColor toneColour(Tone tone) {
+    switch (tone) {
+    case Tone::Success: return color::success();
+    case Tone::Warning: return color::warning();
+    case Tone::Error: return color::error();
+    case Tone::Dim: return color::dim();
+    default: return color::accent();
+    }
+}
+
+QColor alertColour(int alert) {
+    switch (alert) {
+    case 1: return color::rgb(0x8b5cf6);   // pillow
+    case 2: return color::rgb(0xf59e0b);   // WC
+    case 3: return color::rgb(0xef4444);   // CPR
+    default: return color::rgb(0x3b82f6);  // call
+    }
+}
+
+const char* alertIcon(int alert) {
+    switch (alert) {
+    case 1: return "pillow";
+    case 2: return "drop";
+    case 3: return "heart";
+    default: return "bell";
+    }
+}
+
+void paint(QPainter& painter, const Model& m, const Fonts& fonts) {
+    painter.save();
+    painter.setRenderHint(QPainter::TextAntialiasing);
+    Canvas c{painter, fonts, m.rtl};
+    switch (m.screen) {
+    case Model::Screen::Home: paintHome(c, m); break;
+    case Model::Screen::Alert: paintAlert(c, m); break;
+    case Model::Screen::Page: paintPage(c, m); break;
+    case Model::Screen::Menu: paintMenu(c, m); break;
+    case Model::Screen::Edit: paintEdit(c, m); break;
+    case Model::Screen::Info: paintInfo(c, m); break;
+    case Model::Screen::Confirm: paintDialog(c, m, "question"); break;
+    case Model::Screen::Message: paintDialog(c, m, "info"); break;
+    }
+    painter.restore();
+}
+}

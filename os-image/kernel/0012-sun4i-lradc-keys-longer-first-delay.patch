@@ -1,0 +1,18 @@
+--- a/drivers/input/keyboard/sun4i-lradc-keys.c
++++ b/drivers/input/keyboard/sun4i-lradc-keys.c
+@@ -167,10 +167,12 @@
+ 		      lradc->variant->divisor_numerator /
+ 		      lradc->variant->divisor_denominator;
+ 	/*
+-	 * Set sample time to 4 ms / 250 Hz. Wait 2 * 4 ms for key to
+-	 * stabilize on press, wait (1 + 1) * 4 ms for key release
++	 * Set sample time to 4 ms / 250 Hz. Wait 15 * 4 ms for key to
++	 * stabilize on press, wait (1 + 1) * 4 ms for key release.
++	 * The voltage is read once per press: with 2 * 4 ms it was read on the
++	 * MahanPi SIP Pager before it had settled and the wrong key was reported.
+ 	 */
+-	writel(FIRST_CONVERT_DLY(2) | LEVELA_B_CNT(1) | HOLD_EN(1) |
++	writel(FIRST_CONVERT_DLY(15) | LEVELA_B_CNT(1) | HOLD_EN(1) |
+ 		SAMPLE_RATE(0) | ENABLE(1), lradc->base + LRADC_CTRL);
+ 
+ 	writel(CHAN0_KEYUP_IRQ | CHAN0_KEYDOWN_IRQ, lradc->base + LRADC_INTC);

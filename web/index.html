@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>پیجر SIP ماهان‌پای</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="backdrop"></div>
+
+<main id="login" class="login hidden">
+  <form id="loginForm" class="glass login-card">
+    <div class="brand"><span class="logo">☏</span><div><h1>پیجر SIP</h1><p>MahanPi SIP Pager</p></div></div>
+    <label>رمز پنل<input id="password" type="password" autocomplete="current-password" required></label>
+    <p class="muted small">رمز اول: «رمز اول پنل وب» در منوی دستگاه، بخش «شبکه» یا «درباره دستگاه».</p>
+    <button class="primary" type="submit">ورود</button>
+    <p id="loginError" class="error"></p>
+  </form>
+</main>
+
+<div id="panel" class="hidden">
+  <header class="glass top">
+    <div class="brand"><span class="logo">☏</span><div><h1 id="deviceName">پیجر SIP</h1><p id="deviceLine" class="muted"></p></div></div>
+    <div class="top-end">
+      <span id="sipPill" class="pill"><i></i><b>—</b></span>
+      <button id="logout" class="ghost" type="button">خروج</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="status" class="active">وضعیت</button>
+    <button data-tab="alerts">تماس‌های پرستار</button>
+    <button data-tab="sip">SIP</button>
+    <button data-tab="audio">صدا و نمایش</button>
+    <button data-tab="keys">کلیدها</button>
+    <button data-tab="log">گزارش</button>
+    <button data-tab="security">امنیت</button>
+  </nav>
+
+  <section id="tab-status" class="tab">
+    <div id="firstPassword" class="banner warn hidden">رمز پنل هنوز همان رمز اول دستگاه است. در بخش «امنیت» آن را عوض کنید.</div>
+    <div id="notice" class="banner warn hidden"></div>
+    <div class="grid">
+      <article class="glass card">
+        <h2>تماس‌های فعال</h2>
+        <div id="alerts" class="alerts"></div>
+        <div class="row-buttons">
+          <button class="danger" id="clearAll" type="button">لغو همهٔ تماس‌ها</button>
+        </div>
+      </article>
+      <article class="glass card">
+        <h2>آزمایش تماس</h2>
+        <p class="muted small">مثل فشردن کلید روی دستگاه: تماس روشن و داخلی آن شماره‌گیری می‌شود.</p>
+        <div class="row-buttons">
+          <button class="alert-call" data-test="call" type="button">تماس پرستار</button>
+          <button class="alert-pillow" data-test="pillow" type="button">زیر بالشی</button>
+          <button class="alert-wc" data-test="wc" type="button">سرویس بهداشتی</button>
+          <button class="alert-cpr" data-test="cpr" type="button">کد احیا</button>
+        </div>
+      </article>
+      <article class="glass card">
+        <h2>امروز</h2>
+        <dl id="today" class="facts"></dl>
+      </article>
+      <article class="glass card">
+        <h2>SIP</h2>
+        <dl id="sipFacts" class="facts"></dl>
+      </article>
+      <article class="glass card">
+        <h2>شبکه</h2>
+        <dl id="netFacts" class="facts"></dl>
+      </article>
+      <article class="glass card">
+        <h2>دستگاه</h2>
+        <dl id="deviceFacts" class="facts"></dl>
+        <div class="row-buttons"><button class="ghost" id="reboot" type="button">راه‌اندازی دوباره</button></div>
+      </article>
+    </div>
+  </section>
+
+  <section id="tab-alerts" class="tab hidden"><form class="glass card form" data-form="alerts"></form></section>
+  <section id="tab-sip" class="tab hidden"><form class="glass card form" data-form="sip"></form></section>
+  <section id="tab-audio" class="tab hidden"><form class="glass card form" data-form="audio"></form></section>
+  <section id="tab-keys" class="tab hidden"><form class="glass card form" data-form="keys"></form></section>
+  <section id="tab-log" class="tab hidden">
+    <article class="glass card">
+      <h2>آخرین تماس‌ها</h2>
+      <div class="table-wrap"><table id="logTable"><thead><tr><th>زمان</th><th>نوع</th><th>داخلی / تماس‌گیرنده</th><th>نتیجه</th><th>مدت</th></tr></thead><tbody></tbody></table></div>
+    </article>
+  </section>
+  <section id="tab-security" class="tab hidden">
+    <form id="passwordForm" class="glass card form narrow">
+      <h2>رمز پنل</h2>
+      <label>رمز فعلی<input id="pwCurrent" type="password" autocomplete="current-password" required></label>
+      <label>رمز تازه (۶ تا ۶۴ نویسه)<input id="pwNew" type="password" autocomplete="new-password" minlength="6" maxlength="64" required></label>
+      <label>تکرار رمز تازه<input id="pwRepeat" type="password" autocomplete="new-password" required></label>
+      <button class="primary" type="submit">ذخیرهٔ رمز</button>
+      <p id="pwResult" class="small"></p>
+    </form>
+  </section>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>

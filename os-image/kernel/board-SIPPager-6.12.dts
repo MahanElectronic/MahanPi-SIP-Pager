@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR X11)
+/*
+ * The MahanPi SIP Pager (nurse call pager), for Linux 6.12: V3s, SD card,
+ * Ethernet, codec, LRADC keys, one relay and a 4.3-inch 480x272 parallel RGB
+ * panel driven by Linux itself (sun4i-drm: mixer0 -> tcon0 -> panel), not by
+ * U-Boot. The wiring is that of the 5.2 device tree in "Old design".
+ * Booted on a pager on 31 Dec 2026: panel, network, sound, relay, RTC and the
+ * four front keys work.
+ *
+ * Kernel: config-6.12-SIPPager (DRM built in), patches 0001-0010, 0011
+ * (sun8i-mixer without mod_rate) and 0012 (lradc: longer first delay).
+ *
+ * Relay: PB3, no node here: gpiochip0 line 35 for libgpiod, 35 in sysfs.
+ * RGB666 uses PE0-PE19, PE23, PE24 only, so PB3 is free.
+ * Off, as before: USB, I2C0, I2C1, SPI0, UART1, UART2 (6.12's default).
+ * emac: the old "allwinner,leds-active-high" is what 6.12 does by default.
+ */
+/dts-v1/;
+#include "sun8i-v3s.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pwm/pwm.h>
+
+/ {
+	model = "MahanPi SIP Pager";
+	compatible = "licheepi,licheepi-zero", "allwinner,sun8i-v3s";
+
+	aliases {
+		serial0 = &uart0;
+		ethernet0 = &emac;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	reg_vcc3v0: vcc3v0 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v0";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+	};
+
+	reg_vcc3v3: vcc3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led-0 {
+			label = "act_led:green:usr";
+			gpios = <&pio 6 0 GPIO_ACTIVE_LOW>;	/* PG0 */
+			linux,default-trigger = "heartbeat";
+			default-state = "off";
+		};
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 0 50000 0>;			/* PB4, 20 kHz */
+		brightness-levels = <0 10 20 30 40 50 60 70 80 90 100>;
+		default-brightness-level = <8>;
+	};
+
+	/*
+	 * Lichee Pi Zero's 4.3-inch panel (U-Boot's LicheePi_Zero_480x272LCD:
+	 * pclk 10 MHz, le 42, ri 8, up 11, lo 4, hs 1, vs 1). A test picture
+	 * showed the right colours and all four edges on the pager.
+	 */
+	panel {
+		compatible = "panel-dpi";
+		label = "lcd43";
+		width-mm = <95>;
+		height-mm = <54>;
+		backlight = <&backlight>;
+		power-supply = <&reg_vcc3v3>;
+
+		panel-timing {
+			clock-frequency = <10000000>;
+			hactive = <480>;
+			hfront-porch = <8>;
+			hsync-len = <1>;
+			hback-porch = <42>;
+			vactive = <272>;
+			vfront-porch = <4>;
+			vsync-len = <1>;
+			vback-porch = <11>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <1>;
+			pixelclk-active = <1>;	/* the panel samples on the falling edge */
+		};
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&tcon0_out_panel>;
+			};
+		};
+	};
+
+	/*
+	 * Memory for the picture, set aside at boot: this 64 MiB board has no
+	 * CMA, and one free piece is often not to be had later (-ENOMEM).
+	 * 2 MiB holds three 480x272x32 buffers.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		lcd_pool: lcd-pool {
+			compatible = "shared-dma-pool";
+			size = <0x200000>;
+			alignment = <0x200000>;
+			alloc-ranges = <0x40000000 0x4000000>;
+			no-map;
+		};
+	};
+};
+
+&de {
+	memory-region = <&lcd_pool>;
+	status = "okay";
+};
+
+/*
+ * The mixer from pll-video: this kernel's V3s clock driver writes a wrong
+ * source number for pll-periph0 (1, the chip wants 2), which freezes the chip
+ * at the first mixer access (measured 27 Dec 2026). 6 = CLK_PLL_VIDEO.
+ */
+&display_clocks {
+	assigned-clocks = <&ccu CLK_DE>;
+	assigned-clock-parents = <&ccu 6>;
+};
+
+&pio {
+	lcd_rgb666_pe_pins: lcd-rgb666-pe-pins {
+		pins = "PE0", "PE1", "PE2", "PE3", "PE4", "PE5", "PE6",
+		       "PE7", "PE8", "PE9", "PE10", "PE11", "PE12", "PE13",
+		       "PE14", "PE15", "PE16", "PE17", "PE18", "PE19",
+		       "PE23", "PE24";
+		function = "lcd";
+	};
+};
+
+&tcon0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&lcd_rgb666_pe_pins>;
+	status = "okay";
+};
+
+&tcon0_out {
+	tcon0_out_panel: endpoint@0 {
+		reg = <0>;
+		remote-endpoint = <&panel_in>;
+	};
+};
+
+&pwm {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pin>, <&pwm1_pin>;	/* PB4 backlight, PB5 */
+	status = "okay";
+};
+
+&mmc0 {
+	broken-cd;
+	bus-width = <4>;
+	cap-sd-highspeed;
+	vmmc-supply = <&reg_vcc3v3>;
+	status = "okay";
+};
+
+/* The external 32.768 kHz crystal: needs patches 0007 and 0009. */
+&rtc {
+	clocks = <&osc32k>;
+};
+
+&emac {
+	status = "okay";
+};
+
+&codec {
+	allwinner,audio-routing =
+		"Headphone", "HP",
+		"Headphone", "HPCOM",
+		"MIC1", "Mic",
+		"Mic", "HBIAS";
+	status = "okay";
+};
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pb_pins>;
+	status = "okay";
+};
+
+/*
+ * The old table, nominal voltages. The driver reads 0-2.0 V (two thirds of
+ * the 3.0 V reference) and picks the closest entry, so the keys above about
+ * 1.9 V (button-2000 to button-2800) cannot be told apart, if seen at all.
+ * The pager's four front keys, left to right, measured while held down:
+ * 115 at 0.13-0.25 V, 114 at 0.35 V, 353 at 0.55-0.95 V (worn contact),
+ * 352 at 0.76-0.89 V. debounce-interval is not read by the driver: patch 0012
+ * does the waiting.
+ */
+&lradc {
+	vref-supply = <&reg_vcc3v0>;
+	status = "okay";
+
+	button-200 {
+		label = "call";
+		linux,code = <115>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <200000>;
+	};
+
+	button-400 {
+		label = "cpr";
+		linux,code = <114>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <400000>;
+	};
+
+	button-600 {
+		label = "done";
+		linux,code = <353>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <600000>;
+	};
+
+	button-800 {
+		label = "CPR Done";
+		linux,code = <352>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <800000>;
+	};
+
+	button-1000 {
+		label = "WC";
+		linux,code = <1>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <1000000>;
+	};
+
+	button-1200 {
+		label = "Under Pilow";
+		linux,code = <28>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <1200000>;
+	};
+
+	button-1400 {
+		label = "wc cancel";
+		linux,code = <103>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <1400000>;
+	};
+
+	button-1600 {
+		label = "key-1600";
+		linux,code = <130>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <1600000>;
+	};
+
+	button-1800 {
+		label = "key-1800";
+		linux,code = <131>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <1800000>;
+	};
+
+	button-2000 {
+		label = "key-2000";
+		linux,code = <132>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <2000000>;
+	};
+
+	button-2200 {
+		label = "key-2200";
+		linux,code = <133>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <2200000>;
+	};
+
+	button-2400 {
+		label = "key-2400";
+		linux,code = <134>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <2400000>;
+	};
+
+	button-2600 {
+		label = "key-2600";
+		linux,code = <135>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <2600000>;
+	};
+
+	button-2800 {
+		label = "key-2800";
+		linux,code = <136>;
+		channel = <0>;
+		debounce-interval = <100>;
+		voltage = <2800000>;
+	};
+};

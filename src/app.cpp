@@ -1,0 +1,511 @@
+#include "app.hpp"
+#include "system.hpp"
+#include "texts.hpp"
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QSocketNotifier>
+#include <algorithm>
+#include <chrono>
+#include <iostream>
+#include <set>
+
+using config::Alert;
+using T = config::KeyAction::Type;
+
+void ScreenWindow::paintEvent(QPaintEvent*) {
+    QPainter painter(this);
+    if (draw) draw(painter);
+}
+
+App::App(Paths paths, std::string version)
+    : paths_(std::move(paths)), version_(std::move(version)), store_(paths_.config),
+      log_(paths_.state.empty() ? std::string() : paths_.state + "/calls.json") {}
+
+App::~App() {
+    iterateTimer_.stop();
+    tickTimer_.stop();
+    if (web_) web_->stop();
+    phone_.stop();
+    relay_.close();
+}
+
+bool App::start() {
+    store_.load();
+    notice_ = store_.error();
+    if (!notice_.empty()) std::cerr << "settings: " << notice_ << std::endl;
+    log_.load();
+    serial_ = sys::serial();
+    firstPassword_ = sys::firstWebPassword();
+    kernel_ = sys::kernel();
+    hostname_ = sys::hostname();
+    network_ = sys::network();
+    watchdogUsec_ = sys::watchdogMicroseconds();
+
+    // The fonts of the panel: Vazir, as the network audio panel's LCD.
+    for (const char* name : {"Vazir-Regular.ttf", "Vazir-Bold.ttf"})
+        if (QFontDatabase::addApplicationFont(QString::fromStdString(paths_.fonts + "/" + name)) < 0)
+            std::cerr << "font: cannot load " << paths_.fonts << "/" << name << std::endl;
+    fonts_.regular = QFont("Vazir");
+    fonts_.bold = QFont("Vazir");
+    fonts_.bold.setBold(true);
+
+    phone_.onEvent = [this](sip::Phone::Event event, const std::string& text) { onPhone(event, text); };
+    applySettings(store_.get(), true);
+
+    if (paths_.webPanel) {
+        web::Hooks hooks;
+        hooks.status = [this] {
+            std::lock_guard<std::mutex> lock(statusMutex_);
+            return status_;
+        };
+        hooks.settingsChanged = [this] { QMetaObject::invokeMethod(this, [this] { reloadSettings(); }, Qt::QueuedConnection); };
+        hooks.action = [this](const std::string& action, const nlohmann::json& body) -> std::string {
+            if (action == "test") {
+                Alert alert;
+                if (!body.value("alert", nlohmann::json()).is_string() || !config::alertFromCode(body["alert"].get<std::string>(), alert))
+                    return "alert must be call, pillow, wc or cpr";
+                QMetaObject::invokeMethod(this, [this, alert] { raise(alert, time(nullptr)); }, Qt::QueuedConnection);
+                return {};
+            }
+            if (action == "clear") {
+                QMetaObject::invokeMethod(this, [this] {
+                    clear({Alert::Call, Alert::Pillow, Alert::Wc, Alert::Cpr}, time(nullptr));
+                }, Qt::QueuedConnection);
+                return {};
+            }
+            if (action == "reboot") {
+                QMetaObject::invokeMethod(this, [this] {
+                    message(texts::tr("Restarting…"));
+                    QTimer::singleShot(1500, [] { sys::reboot(); });
+                }, Qt::QueuedConnection);
+                return {};
+            }
+            return "unknown action";
+        };
+        web_ = std::make_unique<web::Server>(store_, log_, hooks, paths_.web);
+        std::string error;
+        if (!web_->start(settings_.webPort, error)) {
+            std::cerr << "web panel: " << error << std::endl;
+            web_.reset();
+        }
+    }
+
+    window_.draw = [this](QPainter& painter) { ui::paint(painter, screen::build(state(time(nullptr))), fonts_); };
+    window_.resize(static_cast<int>(ui::kWidth), static_cast<int>(ui::kHeight));
+    window_.showFullScreen();
+
+    QObject::connect(&iterateTimer_, &QTimer::timeout, this, [this] { iterate(); });
+    iterateTimer_.start(20);
+    QObject::connect(&tickTimer_, &QTimer::timeout, this, [this] { tick(); });
+    tickTimer_.start(250);
+    holdTimer_.setSingleShot(true);
+    QObject::connect(&holdTimer_, &QTimer::timeout, this, [this] {
+        holdFired_ = true;
+        menu_.open(settings_);
+        menuActivity_ = time(nullptr);
+        repaint();
+    });
+    relayOffTimer_.setSingleShot(true);
+    QObject::connect(&relayOffTimer_, &QTimer::timeout, this, [this] {
+        if (!phone_.audioActive()) relay_.set(false);
+    });
+
+    lastActivity_ = time(nullptr);
+    updateStatus(lastActivity_);
+    sys::notify("READY=1\nSTATUS=" + std::string(phone_.started() ? "SIP started" : "SIP off"));
+    return true;
+}
+
+// ------------------------------------------------------------------ settings
+
+void App::applySettings(const config::Settings& next, bool first) {
+    const config::Settings old = settings_;
+    settings_ = next;
+    texts::setLanguage(next.language);
+    ui::setStyle(next.theme == "modern" ? ui::Style::Modern : ui::Style::Classic);
+    board_.configure(next);
+    keyFilter_.configure(next.debounceMs, next.settleMs);
+    menu_.updateSettings(next);
+    applyAudio(next, first);
+    sys::setBacklight(dimmed_ ? next.dimBrightness : next.brightness);
+    if (first || old.relayEnabled != next.relayEnabled || old.relayChip != next.relayChip ||
+        old.relayLine != next.relayLine || old.relayActiveLow != next.relayActiveLow) {
+        relay_.close();
+        if (next.relayEnabled && !relay_.open(next.relayChip, next.relayLine, next.relayActiveLow))
+            std::cerr << "relay: " << relay_.error() << std::endl;
+    }
+    if (first || old.inputDevice != next.inputDevice || old.keys.size() != next.keys.size() ||
+        old.menuKeys.size() != next.menuKeys.size() ||
+        !std::equal(old.keys.begin(), old.keys.end(), next.keys.begin(), [](const auto& a, const auto& b) { return a.first == b.first; }))
+        openKeys();
+    if (next.sipEnabled || phone_.started()) {
+        if (!phone_.apply(next)) std::cerr << "SIP: " << phone_.error() << std::endl;
+    }
+    soundDevices_ = phone_.soundDevices();
+    if (!first && old.webPort != next.webPort) std::cerr << "web panel: the new port is used after a restart" << std::endl;
+    repaint();
+}
+
+void App::reloadSettings() {
+    notice_.clear();
+    applySettings(store_.get(), false);
+    updateStatus(time(nullptr));
+}
+
+void App::applyAudio(const config::Settings& s, bool init) {
+    if (init) {
+        for (const auto& command : s.mixerInit)
+            if (!sys::mixer(s.mixerCard, command)) std::cerr << "mixer: a command of audio.mixer_init failed" << std::endl;
+    }
+    sys::mixer(s.mixerCard, {"sset", s.playbackControl, std::to_string(s.speakerVolume) + "%"});
+    sys::mixer(s.mixerCard, {"sset", s.captureControl, std::to_string(s.micVolume) + "%"});
+}
+
+void App::openKeys() {
+    for (QSocketNotifier* notifier : notifiers_) delete notifier;
+    notifiers_.clear();
+    std::set<int> codes;
+    for (const auto& entry : settings_.keys) codes.insert(entry.first);
+    for (const auto& entry : settings_.menuKeys) codes.insert(entry.first);
+    codes.insert(settings_.menuOpenKey);
+    const int opened = keys_.open(settings_.inputDevice, codes);
+    if (opened == 0) std::cerr << "keys: no input device with the pager's keys" << std::endl;
+    for (size_t i = 0; i < keys_.descriptors().size(); ++i) {
+        std::cerr << "keys: " << keys_.names()[i] << std::endl;
+        const int fd = keys_.descriptors()[i];
+        auto* notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+        QObject::connect(notifier, &QSocketNotifier::activated, this, [this, fd] {
+            keys_.read(fd, [this](const Keys::Event& event) { onRawKey(event.code, event.pressed); });
+        });
+        notifiers_.push_back(notifier);
+    }
+}
+
+// ------------------------------------------------------------------ keys
+
+namespace {
+int64_t steadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}
+
+void App::onRawKey(int code, bool pressed) {
+    std::vector<keys::Steady> steady;
+    keyFilter_.raw(code, pressed, steadyMs(), steady);
+    for (const keys::Steady& event : steady) onKey(event.code, event.pressed);
+}
+
+void App::wake(time_t now) {
+    lastActivity_ = now;
+    if (dimmed_) {
+        dimmed_ = false;
+        sys::setBacklight(settings_.brightness);
+    }
+}
+
+void App::onKey(int code, bool pressed) {
+    const time_t now = time(nullptr);
+    wake(now);
+    const auto found = settings_.keys.find(code);
+    const config::KeyAction action = found == settings_.keys.end() ? config::KeyAction() : found->second;
+
+    if (!pressed) {
+        if (code == holdCode_) {
+            holdCode_ = -1;
+            if (holdTimer_.isActive()) {    // a short press: the key's own action
+                holdTimer_.stop();
+                act(code, action, now);
+            }
+            holdFired_ = false;
+        }
+        return;
+    }
+    if (menu_.isOpen()) {
+        menuActivity_ = now;
+        // The menu's keys first (Call is "back" there); any other call key
+        // still raises its call and closes the menu (CPR always works).
+        const auto menuEntry = settings_.menuKeys.find(code);
+        if (menuEntry != settings_.menuKeys.end()) menuKey(menuEntry->second);
+        else if (action.type == T::MenuDown || action.type == T::MenuUp || action.type == T::MenuOk || action.type == T::MenuBack)
+            menuKey(action.type);
+        else if (action.type == T::Raise) { menu_.close(); act(code, action, now); }
+        return;
+    }
+    if (code == settings_.menuOpenKey) {
+        // Held: the menu; let go sooner: its own action (on release).
+        holdCode_ = code;
+        holdFired_ = false;
+        holdTimer_.start(settings_.menuHoldSeconds * 1000);
+        return;
+    }
+    act(code, action, now);
+}
+
+void App::act(int code, const config::KeyAction& action, time_t now) {
+    (void)code;
+    switch (action.type) {
+    case T::Raise: raise(action.alert, now); break;
+    case T::Clear: clear(action.clears, now); break;
+    case T::MenuDown: case T::MenuUp: case T::MenuOk: case T::MenuBack:
+        menu_.open(settings_);
+        menuActivity_ = now;
+        repaint();
+        break;
+    case T::VolumeUp: case T::VolumeDown: {
+        const int step = action.type == T::VolumeUp ? 10 : -10;
+        store_.update([&](config::Settings& s) { s.speakerVolume = std::clamp(s.speakerVolume + step, 0, 100); return true; });
+        settings_.speakerVolume = store_.get().speakerVolume;
+        sys::mixer(settings_.mixerCard, {"sset", settings_.playbackControl, std::to_string(settings_.speakerVolume) + "%"});
+        message(std::string(texts::tr("Speaker volume")) + " " + texts::digits(std::to_string(settings_.speakerVolume) + "%"),
+                {}, false, 2);
+        break;
+    }
+    default: break;
+    }
+}
+
+void App::menuKey(T type) {
+    const size_t infoRows = menu::Menu::isInfo(menu_.item()) ? screen::infoRows(state(time(nullptr)), menu_.item()).size() : 0;
+    const menu::Effect effect = menu_.key(type, infoRows);
+    using K = menu::Effect::Kind;
+    const auto live = [&](menu::Item item, int value) {
+        if (item == menu::Item::Speaker) sys::mixer(settings_.mixerCard, {"sset", settings_.playbackControl, std::to_string(value) + "%"});
+        else if (item == menu::Item::Mic) sys::mixer(settings_.mixerCard, {"sset", settings_.captureControl, std::to_string(value) + "%"});
+        else if (item == menu::Item::Brightness) sys::setBacklight(value);
+    };
+    switch (effect.kind) {
+    case K::Preview: live(effect.item, effect.value); break;
+    case K::Save: {
+        const bool saved = store_.update([&](config::Settings& s) {
+            switch (effect.item) {
+            case menu::Item::Speaker: s.speakerVolume = effect.value; break;
+            case menu::Item::Mic: s.micVolume = effect.value; break;
+            case menu::Item::Brightness: s.brightness = effect.value; break;
+            case menu::Item::Theme: s.theme = effect.text; break;
+            case menu::Item::Language: s.language = effect.text; break;
+            default: return false;
+            }
+            return true;
+        });
+        if (saved) applySettings(store_.get(), false);
+        else message(texts::tr("Could not save"), store_.error(), true);
+        break;
+    }
+    case K::Restart:
+        menu_.close();
+        message(texts::tr("Restarting…"), {}, false, 30);
+        QTimer::singleShot(1500, [] { sys::reboot(); });
+        break;
+    case K::ShutDown:
+        menu_.close();
+        message(texts::tr("Shutting down…"), {}, false, 30);
+        QTimer::singleShot(1500, [] { sys::powerOff(); });
+        break;
+    default: break;
+    }
+    repaint();
+}
+
+// ------------------------------------------------------------------ nurse calls
+
+void App::raise(Alert alert, time_t now) {
+    if (menu_.isOpen()) menu_.close();
+    wake(now);
+    if (!board_.raise(alert, now)) std::cerr << "call " << config::alertCode(alert) << " is switched off" << std::endl;
+    iterate();
+    updateStatus(now);
+    repaint();
+}
+
+void App::clear(const std::vector<Alert>& alerts, time_t now) {
+    std::vector<Alert> wereOn;
+    for (Alert alert : alerts) if (board_.on(alert)) wereOn.push_back(alert);
+    if (!board_.clear(alerts, now)) return;
+    for (Alert alert : wereOn) {
+        // A call placed for it gets its own entry when it ends.
+        if (calling_ && callingAlert_ == alert) continue;
+        log_.add({now, config::alertCode(alert), board_.extension(alert), "cleared", 0});
+    }
+    iterate();
+    updateStatus(now);
+    repaint();
+}
+
+void App::iterate() {
+    if (keyFilter_.busy()) {
+        std::vector<keys::Steady> steady;
+        keyFilter_.tick(steadyMs(), steady);
+        for (const keys::Steady& event : steady) onKey(event.code, event.pressed);
+    }
+    phone_.iterate();
+    const time_t now = time(nullptr);
+    const bool registered = phone_.registration() == sip::Registration::Ok;
+    const nurse_call::Command command = board_.next(now, registered, phone_.pageActive());
+    if (command.hangup) phone_.hangupOutgoing();
+    if (!command.dial.empty()) {
+        if (phone_.dial(command.dial)) {
+            calling_ = true;
+            callingAlert_ = command.alert;
+            callingExtension_ = command.dial;
+            callConnectedAt_ = 0;
+        } else {
+            std::cerr << "SIP: " << phone_.error() << std::endl;
+            board_.dialFailed(now);
+            log_.add({now, config::alertCode(command.alert), command.dial, "failed", 0});
+        }
+        repaint();
+    }
+    // The amplifier: on with a call's audio, off `hold_seconds` after.
+    if (phone_.audioActive()) {
+        relayOffTimer_.stop();
+        if (relay_.isOpen() && !relay_.on()) relay_.set(true);
+    } else if (relay_.on() && !relayOffTimer_.isActive()) {
+        relayOffTimer_.start(std::max(0, settings_.relayHoldSeconds) * 1000);
+    }
+}
+
+void App::onPhone(sip::Phone::Event event, const std::string& text) {
+    using E = sip::Phone::Event;
+    const time_t now = time(nullptr);
+    switch (event) {
+    case E::OutgoingRinging: board_.ringing(); break;
+    case E::OutgoingConnected:
+        board_.connected(now);
+        callConnectedAt_ = now;
+        break;
+    case E::OutgoingEnded: {
+        if (calling_) {
+            const bool answered = callConnectedAt_ != 0;
+            std::string result = answered ? "answered" : "not answered";
+            if (!answered && !board_.on(callingAlert_)) result = "cleared";
+            else if (!answered && (text == "Not Found" || text == "Not Acceptable" || text == "Unauthorized" ||
+                                   text == "Forbidden" || text == "IO Error" || text == "Unknown"))
+                result = "failed";
+            log_.add({now, config::alertCode(callingAlert_), callingExtension_, result,
+                      answered ? static_cast<long long>(now - callConnectedAt_) : 0});
+        }
+        calling_ = false;
+        board_.ended(now);
+        break;
+    }
+    case E::PageStarted:
+        pageStartedAt_ = now;
+        wake(now);
+        break;
+    case E::PageEnded:
+        log_.add({now, "page", text, "page", pageStartedAt_ ? static_cast<long long>(now - pageStartedAt_) : 0});
+        pageStartedAt_ = 0;
+        break;
+    case E::PageDeclined:
+        log_.add({now, "declined", text, "declined", 0});
+        break;
+    case E::RegistrationChanged:
+        break;
+    }
+    updateStatus(now);
+    repaint();
+}
+
+// ------------------------------------------------------------------ the clock
+
+void App::message(const std::string& title, const std::string& body, bool error, int seconds) {
+    message_ = title;
+    messageBody_ = body;
+    messageError_ = error;
+    messageUntil_ = time(nullptr) + seconds;
+    repaint();
+}
+
+void App::tick() {
+    const time_t now = time(nullptr);
+    ++ticks_;
+    bool changed = false;
+    // CPR flashes twice a second; the rest of the screen moves once a second.
+    if (board_.any() && board_.top() == Alert::Cpr && ticks_ % 2 == 0) { flash_ = !flash_; changed = true; }
+    if (ticks_ % 4 == 0) changed = true;
+    if (!message_.empty() && now >= messageUntil_) { message_.clear(); changed = true; }
+    // Call is a menu key while the menu is open: it closes itself soon.
+    if (menu_.isOpen() && now - menuActivity_ > 30) { menu_.close(); changed = true; }
+    if (ticks_ % 20 == 0) network_ = sys::network();
+    // The backlight dims when nothing happens; a call keeps it bright.
+    const bool busy = board_.any() || phone_.pageActive() || phone_.outgoingActive() || menu_.isOpen();
+    if (busy) lastActivity_ = now;
+    if (!dimmed_ && settings_.dimAfterSeconds > 0 && now - lastActivity_ >= settings_.dimAfterSeconds) {
+        dimmed_ = true;
+        sys::setBacklight(settings_.dimBrightness);
+    } else if (dimmed_ && busy) {
+        wake(now);
+    }
+    if (ticks_ % 4 == 0) updateStatus(now);
+    if (watchdogUsec_ > 0 && ticks_ % 4 == 0) sys::notify("WATCHDOG=1");
+    if (changed) repaint();
+}
+
+screen::State App::state(time_t now) const {
+    screen::State st;
+    st.settings = settings_;
+    st.now = now;
+    st.board = &board_;
+    st.registration = phone_.registration();
+    st.registrationMessage = phone_.registrationMessage();
+    st.pageActive = phone_.pageActive();
+    st.pagePeer = phone_.pagePeer();
+    st.pageSince = phone_.pageSince();
+    st.network = network_;
+    st.callsToday = log_.today(now, "call") + log_.today(now, "pillow") + log_.today(now, "wc") + log_.today(now, "cpr");
+    st.pagesToday = log_.today(now, "page");
+    st.declinedToday = log_.today(now, "declined");
+    st.uptime = sys::uptimeSeconds();
+    st.notice = notice_;
+    st.menu = &menu_;
+    if (menu_.isOpen() && menu_.page() == menu::Page::Info && menu_.item() == menu::Item::Log) st.log = log_.entries();
+    st.serial = serial_;
+    st.firstPassword = firstPassword_;
+    st.kernel = kernel_;
+    st.version = version_;
+    st.hostname = hostname_;
+    st.passwordChanged = !settings_.webPasswordHash.empty();
+    st.message = message_;
+    st.messageBody = messageBody_;
+    st.messageError = messageError_;
+    st.flash = flash_;
+    return st;
+}
+
+void App::updateStatus(time_t now) {
+    using json = nlohmann::json;
+    json alerts = json::array();
+    const bool registered = phone_.registration() == sip::Registration::Ok;
+    static const char* const phases[] = {"idle", "no_extension", "not_registered", "line_busy", "dialing",
+                                         "ringing", "talking", "answered", "waiting_redial"};
+    for (Alert alert : board_.active()) {
+        json one = {{"code", config::alertCode(alert)}, {"since", board_.since(alert)}, {"extension", board_.extension(alert)}};
+        if (alert == board_.top()) one["phase"] = phases[static_cast<int>(board_.phase(now, registered, phone_.pageActive()))];
+        alerts.push_back(one);
+    }
+    static const char* const registrations[] = {"off", "progress", "ok", "failed"};
+    json status = {
+        {"device", settings_.deviceName},
+        {"version", version_},
+        {"time", now},
+        {"uptime", sys::uptimeSeconds()},
+        {"kernel", kernel_},
+        {"serial", serial_},
+        {"sip", {{"state", registrations[static_cast<int>(phone_.registration())]},
+                 {"message", phone_.registrationMessage()},
+                 {"server", settings_.server}, {"username", settings_.username}}},
+        {"alerts", alerts},
+        {"page", {{"active", phone_.pageActive()}, {"peer", phone_.pagePeer()}, {"since", phone_.pageSince()}}},
+        {"network", {{"interface", network_.interface}, {"address", network_.address}, {"netmask", network_.netmask},
+                     {"gateway", network_.gateway}, {"mac", network_.mac}}},
+        {"today", {{"calls", log_.today(now, "call") + log_.today(now, "pillow") + log_.today(now, "wc") + log_.today(now, "cpr")},
+                   {"pages", log_.today(now, "page")}, {"declined", log_.today(now, "declined")}}},
+        {"relay", {{"open", relay_.isOpen()}, {"on", relay_.on()}, {"error", relay_.error()}}},
+        {"keys", keys_.names()},
+        {"notice", notice_},
+        {"sound_devices", soundDevices_},
+    };
+    std::lock_guard<std::mutex> lock(statusMutex_);
+    status_ = std::move(status);
+}

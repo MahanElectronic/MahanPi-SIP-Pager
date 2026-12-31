@@ -1,0 +1,84 @@
+#pragma once
+// The pager's screens, drawn from a Model alone: app.cpp fills the model
+// (every text already in the screen's language), and the widget on the board
+// and tests/preview.cpp on a PC draw the same pixels.
+//
+//   Home     clock, Jalali and Gregorian date, extension, address, today's calls
+//   Alert    the nurse call that is on: its colour, the call's state, the time
+//   Page     a page (an answered incoming call) on the speaker
+//   Menu     the menu's rows; Edit a number; Info a list; Confirm; Message
+#include "draw.hpp"
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ui {
+enum class Tone { Accent, Success, Warning, Error, Dim };
+QColor toneColour(Tone tone);
+// The colour of each nurse call, the same in both themes so staff learn it:
+// call blue, pillow violet, WC amber, CPR red.
+QColor alertColour(int alert);
+const char* alertIcon(int alert);
+
+struct InfoRow {
+    std::string label, value;
+    bool ltrValue = false;   // addresses, numbers in Latin
+    std::string icon;
+};
+
+struct Model {
+    enum class Screen { Home, Alert, Page, Menu, Edit, Info, Confirm, Message };
+    Screen screen = Screen::Home;
+    bool rtl = true;
+    std::string title;                 // the header
+    std::string status;                // the SIP pill
+    Tone statusTone = Tone::Dim;
+    std::vector<std::pair<std::string, std::string>> keys;   // footer: key name, what it does
+    // The keys under the screen, left to right: what each does now. When
+    // there are any, they take the footer's place (`keys` is not drawn).
+    struct SoftKey {
+        std::string label, sub;        // sub: a second, small line ("hold: menu")
+        int alert = -1;                // tinted in this call's colour
+        bool strong = false;           // filled: the key to press now
+    };
+    std::vector<SoftKey> softKeys;
+    std::string notice;                // footer, in warning colour (a bad settings file)
+
+    // Home
+    std::string clock, jalali, gregorian;
+    std::vector<InfoRow> cards;        // up to three
+    std::string hint;
+
+    // Alert
+    int alert = 0;                     // config::Alert
+    std::string alertTitle, phase, detail, elapsed;
+    std::vector<int> others;           // other calls on
+    std::vector<std::string> otherNames;
+    bool flash = false;
+
+    // Page
+    std::string pageTitle, pageFrom, pageTime, pageNote;
+
+    // Menu
+    struct Row { std::string icon, label, value; };
+    std::vector<Row> rows;
+    size_t selected = 0;
+    std::string counter;
+
+    // Edit
+    std::string editIcon, editLabel;
+    int editValue = 0;
+    std::string editText;              // "۹۰٪"
+
+    // Info
+    std::vector<InfoRow> info;
+    size_t scroll = 0;
+    std::string empty;                 // shown when `info` is empty
+
+    // Confirm and Message
+    std::string dialogIcon, dialogTitle, dialogBody;
+    Tone dialogTone = Tone::Accent;
+};
+
+void paint(QPainter& painter, const Model& model, const Fonts& fonts);
+}

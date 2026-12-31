@@ -1,0 +1,450 @@
+// The pager's logic on a PC: settings, key actions, nurse calls, the menu,
+// SIP rules, Jalali dates, passwords and the call log.
+//   make test
+#include "auth.hpp"
+#include "call_log.hpp"
+#include "config.hpp"
+#include "jalali.hpp"
+#include "key_filter.hpp"
+#include "menu.hpp"
+#include "nurse_call.hpp"
+#include "sip_phone.hpp"
+#include "texts.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace {
+int failures = 0, checks = 0;
+#define CHECK(condition) do { ++checks; if (!(condition)) { ++failures; \
+    std::cerr << __FILE__ << ":" << __LINE__ << ": failed: " #condition << std::endl; } } while (0)
+#define CHECK_EQ(a, b) do { ++checks; const auto va = (a); const auto vb = (b); if (!(va == vb)) { ++failures; \
+    std::cerr << __FILE__ << ":" << __LINE__ << ": " #a " == " #b ": got " << va << ", wanted " << vb << std::endl; } } while (0)
+
+using config::Alert;
+using T = config::KeyAction::Type;
+
+void testJalali() {
+    const auto check = [](int y, int m, int d, int jy, int jm, int jd) {
+        const jalali::Date date = jalali::fromGregorian(y, m, d);
+        CHECK_EQ(date.year, jy); CHECK_EQ(date.month, jm); CHECK_EQ(date.day, jd);
+    };
+    check(2026, 12, 31, 1405, 10, 10);   // today
+    check(2026, 3, 21, 1405, 1, 1);      // Nowruz 1405
+    check(2026, 3, 20, 1404, 12, 29);
+    check(2024, 3, 20, 1403, 1, 1);      // Nowruz 1403
+    check(2025, 3, 20, 1403, 12, 30);    // 1403 is a leap year
+    check(2025, 3, 21, 1404, 1, 1);
+    check(1979, 2, 11, 1357, 11, 22);
+    check(2000, 1, 1, 1378, 10, 11);
+    CHECK(jalali::leapYear(1403));
+    CHECK(!jalali::leapYear(1404));
+    texts::setLanguage("fa");
+    CHECK_EQ(texts::jalaliDate(2026, 12, 31, 4), std::string("پنجشنبه ۱۰ دی ۱۴۰۵"));
+    CHECK_EQ(texts::clock(9, 5), std::string("۰۹:۰۵"));
+    CHECK_EQ(texts::duration(3725), std::string("۱:۰۲:۰۵"));
+    texts::setLanguage("en");
+    CHECK_EQ(texts::jalaliDate(2026, 12, 31, 4), std::string("Thursday 10 Dey 1405"));
+    CHECK_EQ(texts::duration(75), std::string("01:15"));
+    texts::setLanguage("fa");
+}
+
+void testSettings() {
+    config::Settings d = config::defaults();
+    // The keys of the old device tree.
+    CHECK(d.keys.at(115).type == T::Raise && d.keys.at(115).alert == Alert::Call);
+    CHECK(d.keys.at(28).type == T::Raise && d.keys.at(28).alert == Alert::Pillow);
+    CHECK(d.keys.at(1).type == T::Raise && d.keys.at(1).alert == Alert::Wc);
+    CHECK(d.keys.at(114).type == T::Raise && d.keys.at(114).alert == Alert::Cpr);
+    CHECK(d.keys.at(353).type == T::Clear && d.keys.at(353).clears.size() == 2);
+    CHECK(d.keys.at(352).type == T::Clear && d.keys.at(352).clears.size() == 1 && d.keys.at(352).clears[0] == Alert::Cpr);
+    CHECK(d.keys.at(103).type == T::Clear && d.keys.at(103).clears[0] == Alert::Wc);
+    CHECK_EQ(d.keys.size(), 14u);
+    CHECK_EQ(d.menuOpenKey, 353);
+    CHECK(d.menuKeys.at(353) == T::MenuDown && d.menuKeys.at(352) == T::MenuOk && d.menuKeys.at(115) == T::MenuBack);
+    CHECK(d.menuKeys.at(103) == T::MenuBack);
+    CHECK(!d.menuKeys.count(114));   // CPR is never a menu key
+    CHECK_EQ(d.debounceMs, 50);
+
+    // A round trip keeps everything; without secrets the password is gone.
+    d.password = "secret";
+    d.server = "pbx.local";
+    d.allowedNumbers = {"101", "102"};
+    const config::Settings back = config::fromJson(config::toJson(d, true));
+    CHECK_EQ(back.password, std::string("secret"));
+    CHECK_EQ(back.allowedNumbers.size(), 2u);
+    CHECK_EQ(config::keyActionText(back.keys.at(353)), std::string("clear:call,pillow"));
+    CHECK_EQ(config::keyActionText(back.keys.at(352)), std::string("clear:cpr"));
+    CHECK_EQ(back.settleMs, 350);
+    CHECK(back.menuKeys == d.menuKeys);
+    const auto web = config::toJson(d, false);
+    CHECK_EQ(web["sip"]["password"].get<std::string>(), std::string());
+    CHECK(web["sip"]["has_password"].get<bool>());
+    CHECK(!web["web"].contains("password_hash"));
+
+    // Bad fields name themselves.
+    const auto error = [](const char* text) {
+        try { config::fromJson(nlohmann::json::parse(text)); return std::string(); }
+        catch (const std::invalid_argument& e) { return std::string(e.what()); }
+    };
+    CHECK(error(R"({"sip":{"port":70000}})").rfind("sip.port", 0) == 0);
+    CHECK(error(R"({"sip":{"server":"a b"}})").rfind("sip.server", 0) == 0);
+    CHECK(error(R"({"keys":{"115":"raise:fire"}})").rfind("keys.115", 0) == 0);
+    CHECK(error(R"({"display":{"theme":"pink"}})").rfind("display.theme", 0) == 0);
+    CHECK(error(R"({"alerts":{"cpr":{"extension":"10 2"}}})").rfind("alerts.cpr.extension", 0) == 0);
+    CHECK(error(R"({"menu":{"keys":{"130":"left"}}})").rfind("menu.keys.130", 0) == 0);
+    CHECK(error(R"({"sip":{"display_name":"a\nb"}})").rfind("sip.display_name", 0) == 0);
+    CHECK(error(R"({"version":1})").empty());
+
+    // The web panel's change: an empty password keeps the old one, the web
+    // password is not touched, unknown fields are refused.
+    config::Settings current = d;
+    current.webPasswordHash = "h";
+    current.webPasswordSalt = "s";
+    auto change = config::toJson(current, false);
+    change["sip"]["username"] = "205";
+    change["web"]["password_hash"] = "other";
+    const config::Settings merged = config::merged(current, change);
+    CHECK_EQ(merged.username, std::string("205"));
+    CHECK_EQ(merged.password, std::string("secret"));
+    CHECK_EQ(merged.webPasswordHash, std::string("h"));
+    bool refused = false;
+    try { config::merged(current, nlohmann::json::parse(R"({"sip":{"colour":"red"}})")); } catch (const std::invalid_argument&) { refused = true; }
+    CHECK(refused);
+    // The keys table is replaced whole.
+    const config::Settings fewer = config::merged(current, nlohmann::json::parse(R"({"keys":{"115":"raise:cpr"}})"));
+    CHECK(fewer.keys.at(115).alert == Alert::Cpr);
+
+    // The store writes the defaults when there is no file, mode 0600.
+    char folder[] = "/tmp/sippager-test-XXXXXX";
+    CHECK(mkdtemp(folder) != nullptr);
+    const std::string path = std::string(folder) + "/config.json";
+    config::Store store(path);
+    store.load();
+    CHECK(store.error().empty());
+    struct stat info{};
+    CHECK(stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600);
+    CHECK(store.update([](config::Settings& s) { s.speakerVolume = 30; return true; }));
+    config::Store again(path);
+    again.load();
+    CHECK_EQ(again.get().speakerVolume, 30);
+    // A broken file: the defaults, an error, the file kept.
+    FILE* out = fopen(path.c_str(), "w");
+    fputs("{ not json", out);
+    fclose(out);
+    again.load();
+    CHECK(!again.error().empty());
+    CHECK_EQ(again.get().speakerVolume, config::defaults().speakerVolume);
+    unlink(path.c_str());
+    rmdir(folder);
+}
+
+config::Settings nurseSettings() {
+    config::Settings s = config::defaults();
+    s.alerts[0].extension = "100";      // call
+    s.alerts[2].extension = "200";      // WC
+    s.alerts[3].extension = "300";      // CPR
+    s.redialSeconds = 30;
+    s.ringTimeoutSeconds = 45;
+    return s;
+}
+
+void testNurseCall() {
+    using nurse_call::Phase;
+    nurse_call::Board b;
+    b.configure(nurseSettings());
+    CHECK_EQ(b.extension(Alert::Pillow), std::string("100"));   // Pillow uses Call's extension
+
+    // Nothing happens before registration; then the call is dialled.
+    CHECK(b.raise(Alert::Call, 1000));
+    CHECK(!b.next(1000, false, false).any());
+    CHECK(b.phase(1000, false, false) == Phase::NotRegistered);
+    nurse_call::Command c = b.next(1001, true, false);
+    CHECK_EQ(c.dial, std::string("100"));
+    CHECK(b.phase(1001, true, false) == Phase::Dialing);
+    b.ringing();
+    CHECK(b.phase(1002, true, false) == Phase::Ringing);
+    // Not answered within 45 s: hung up, dialled again 30 s after it ended.
+    CHECK(!b.next(1040, true, false).any());
+    c = b.next(1046, true, false);
+    CHECK(c.hangup);
+    CHECK(!b.next(1047, true, false).any());   // the hangup is asked once
+    b.ended(1047);
+    CHECK(b.phase(1050, true, false) == Phase::WaitingRedial);
+    CHECK_EQ(b.redialAt(), 1077);
+    CHECK(!b.next(1076, true, false).any());
+    c = b.next(1077, true, false);
+    CHECK_EQ(c.dial, std::string("100"));
+    // Answered: talking, then not dialled again.
+    b.connected(1080);
+    CHECK(b.phase(1081, true, false) == Phase::Talking);
+    b.ended(1100);
+    CHECK(b.phase(1101, true, false) == Phase::Answered);
+    CHECK(!b.next(1200, true, false).any());
+    // Pressed again: dialled again at once.
+    b.raise(Alert::Call, 1300);
+    CHECK_EQ(b.next(1300, true, false).dial, std::string("100"));
+
+    // A higher call during a call: the call ends, CPR is dialled.
+    CHECK(b.raise(Alert::Cpr, 1301));
+    CHECK(b.top() == Alert::Cpr);
+    c = b.next(1301, true, false);
+    CHECK(c.hangup);
+    b.ended(1302);
+    c = b.next(1302, true, false);
+    CHECK_EQ(c.dial, std::string("300"));
+    CHECK(c.alert == Alert::Cpr);
+    // CPR Done clears CPR: its call ends and Call is dialled again.
+    CHECK(b.clear({Alert::Cpr}, 1310));
+    CHECK(b.next(1310, true, false).hangup);
+    b.ended(1311);
+    CHECK_EQ(b.next(1311, true, false).dial, std::string("100"));
+    // Done clears Call and Pillow: nothing is left.
+    CHECK(b.clear({Alert::Call, Alert::Pillow}, 1320));
+    CHECK(b.next(1320, true, false).hangup);
+    b.ended(1321);
+    CHECK(!b.any());
+    CHECK(!b.next(1400, true, false).any());
+    CHECK(!b.clear({Alert::Wc}, 1401));    // nothing was on
+
+    // No extension: shown, never dialled. A page holds the line.
+    nurse_call::Board p;
+    config::Settings s = nurseSettings();
+    s.alerts[0].extension.clear();
+    p.configure(s);
+    p.raise(Alert::Pillow, 10);
+    CHECK(p.phase(10, true, false) == Phase::NoExtension);
+    CHECK(!p.next(10, true, false).any());
+    p.raise(Alert::Wc, 11);
+    CHECK(p.phase(11, true, true) == Phase::LineBusy);
+    CHECK(!p.next(11, true, true).any());
+    CHECK_EQ(p.next(12, true, false).dial, std::string("200"));
+    // A dial that cannot start waits the redial time.
+    p.dialFailed(12);
+    CHECK(!p.next(20, true, false).any());
+    CHECK_EQ(p.next(42, true, false).dial, std::string("200"));
+    // The order on the screen: CPR, WC, then Call and Pillow by time.
+    p.raise(Alert::Call, 50);
+    p.raise(Alert::Cpr, 51);
+    const auto list = p.active();
+    CHECK_EQ(list.size(), 4u);
+    CHECK(list[0] == Alert::Cpr && list[1] == Alert::Wc && list[2] == Alert::Pillow && list[3] == Alert::Call);
+
+    // A call switched off is not raised.
+    s.alerts[1].enabled = false;
+    nurse_call::Board off;
+    off.configure(s);
+    CHECK(!off.raise(Alert::Pillow, 1));
+    CHECK(!off.any());
+}
+
+void testMenu() {
+    menu::Menu m;
+    config::Settings s = config::defaults();
+    s.speakerVolume = 80;
+    m.open(s);
+    CHECK(m.isOpen());
+    CHECK(m.item() == menu::Item::Speaker);
+    // OK edits the volume; Down steps +10 and wraps to 0; OK saves.
+    CHECK(m.key(T::MenuOk).kind == menu::Effect::Kind::None);
+    CHECK(m.page() == menu::Page::Edit);
+    menu::Effect e = m.key(T::MenuDown);
+    CHECK(e.kind == menu::Effect::Kind::Preview && e.value == 90);
+    m.key(T::MenuDown);
+    e = m.key(T::MenuDown);
+    CHECK_EQ(e.value, 0);
+    e = m.key(T::MenuOk);
+    CHECK(e.kind == menu::Effect::Kind::Save && e.item == menu::Item::Speaker && e.value == 0);
+    CHECK(m.page() == menu::Page::Main);
+    // Back in an editor goes back to the saved value.
+    m.key(T::MenuOk);
+    m.key(T::MenuDown);
+    e = m.key(T::MenuBack);
+    CHECK(e.kind == menu::Effect::Kind::Preview && e.value == 0);
+    // Theme toggles at once.
+    m.key(T::MenuDown); m.key(T::MenuDown); m.key(T::MenuDown);
+    CHECK(m.item() == menu::Item::Theme);
+    e = m.key(T::MenuOk);
+    CHECK(e.kind == menu::Effect::Kind::Save && e.text == "modern");
+    // Restart asks first; Back cancels.
+    while (m.item() != menu::Item::Restart) m.key(T::MenuDown);
+    m.key(T::MenuOk);
+    CHECK(m.page() == menu::Page::Confirm);
+    CHECK(m.key(T::MenuBack).kind == menu::Effect::Kind::None);
+    m.key(T::MenuOk);
+    CHECK(m.key(T::MenuOk).kind == menu::Effect::Kind::Restart);
+    // Exit and Back close the menu; Down wraps round the list.
+    m.open(s);
+    for (size_t i = 0; i < menu::Menu::items().size(); ++i) m.key(T::MenuDown);
+    CHECK(m.item() == menu::Item::Speaker);
+    CHECK(m.key(T::MenuBack).kind == menu::Effect::Kind::Close);
+    CHECK(!m.isOpen());
+    // Info pages scroll and wrap.
+    m.open(s);
+    while (m.item() != menu::Item::Log) m.key(T::MenuDown);
+    m.key(T::MenuOk);
+    CHECK(m.page() == menu::Page::Info);
+    m.key(T::MenuDown, 7);
+    m.key(T::MenuDown, 7);
+    CHECK_EQ(m.scroll(), 2u);
+    m.key(T::MenuDown, 7);
+    CHECK_EQ(m.scroll(), 0u);
+}
+
+void testSip() {
+    config::Settings s = config::defaults();
+    s.server = "pbx.local";
+    s.allowedNumbers = {"101"};
+    CHECK(sip::callerAllowed(s, "101", "pbx.local"));
+    CHECK(sip::callerAllowed(s, "101", "PBX.local"));
+    CHECK(!sip::callerAllowed(s, "102", "pbx.local"));
+    CHECK(!sip::callerAllowed(s, "101", "192.168.1.66"));   // a phone calling the pager directly
+    s.callersFromServerOnly = false;
+    CHECK(sip::callerAllowed(s, "101", "192.168.1.66"));
+    s.allowAll = true;
+    CHECK(sip::callerAllowed(s, "999", "anything"));
+    s.allowAll = false;
+    s.allowedNumbers.clear();
+    CHECK(!sip::callerAllowed(s, "101", "pbx.local"));
+
+    s.server = "pbx.local";
+    s.port = 5060;
+    CHECK_EQ(sip::dialAddress(s, "102"), std::string("sip:102@pbx.local"));
+    s.port = 5080;
+    s.transport = "tcp";
+    CHECK_EQ(sip::dialAddress(s, "102"), std::string("sip:102@pbx.local:5080;transport=tcp"));
+    CHECK_EQ(sip::serverAddress(s), std::string("sip:pbx.local:5080;transport=tcp"));
+    CHECK_EQ(sip::dialAddress(s, "nurse@other.local"), std::string("sip:nurse@other.local"));
+    CHECK_EQ(sip::dialAddress(s, "sip:7@x"), std::string("sip:7@x"));
+    s.server = "10.0.0.5:5070";
+    CHECK_EQ(sip::hostOf(s.server), std::string("10.0.0.5"));
+    CHECK_EQ(sip::serverAddress(s), std::string("sip:10.0.0.5:5070;transport=tcp"));
+}
+
+void testAuth() {
+    const auth::Hash h = auth::hashPassword("nurse-2027");
+    CHECK_EQ(h.salt.size(), 32u);
+    CHECK_EQ(h.hash.size(), 64u);
+    CHECK(auth::verify("nurse-2027", h.hash, h.salt));
+    CHECK(!auth::verify("nurse-2028", h.hash, h.salt));
+    CHECK(auth::hashPassword("nurse-2027").hash != h.hash);   // a new salt each time
+
+    auth::Sessions sessions;
+    int retry = 0;
+    const std::string token = sessions.login(true, 100, retry);
+    CHECK_EQ(token.size(), 64u);
+    CHECK(sessions.valid(token, 101));
+    CHECK(!sessions.valid(token, 100 + 12 * 3600 + 1));   // 12 hours
+    // Five wrong passwords lock the login for a minute, the right one too.
+    for (int i = 0; i < 5; ++i) sessions.login(false, 200, retry);
+    CHECK_EQ(retry, 60);
+    CHECK(sessions.login(true, 230, retry).empty());
+    CHECK(retry > 0);
+    CHECK(!sessions.login(true, 261, retry).empty());
+    sessions.logout(token);
+    CHECK(!sessions.valid(token, 300));
+}
+
+void testKeyFilter() {
+    using Out = std::vector<keys::Steady>;
+    const auto text = [](const Out& out) {
+        std::string s;
+        for (const auto& e : out) s += std::to_string(e.code) + (e.pressed ? "+ " : "- ");
+        return s;
+    };
+    keys::Filter f;
+    f.configure(50, 350);
+    Out out;
+    // Pressing WC passes through WC cancel's range first: only WC counts.
+    f.raw(103, true, 0, out); f.raw(103, false, 4, out); f.raw(1, true, 4, out);
+    f.tick(40, out);
+    CHECK_EQ(text(out), std::string());
+    f.tick(60, out);
+    CHECK_EQ(text(out), std::string("1+ "));
+    // The code changes in the middle of the press, and a short code comes
+    // after the key is let go (both seen on the test bench): ignored.
+    f.raw(1, false, 1000, out); f.raw(352, true, 1000, out); f.raw(352, false, 2000, out);
+    f.raw(1, true, 2030, out); f.raw(1, false, 2050, out);
+    f.tick(2390, out);
+    CHECK_EQ(text(out), std::string("1+ "));
+    f.tick(2400, out);
+    CHECK_EQ(text(out), std::string("1+ 1- "));
+    CHECK(!f.busy());
+    // One press of Call that comes as three: one press.
+    out.clear();
+    f.raw(115, true, 5000, out); f.tick(5060, out);
+    f.raw(115, false, 5200, out); f.raw(115, true, 5260, out);
+    f.raw(115, false, 5400, out); f.raw(115, true, 5420, out);
+    f.raw(115, false, 5600, out); f.raw(115, true, 5900, out); f.raw(115, false, 6000, out);
+    f.tick(6300, out); f.tick(6360, out);
+    CHECK_EQ(text(out), std::string("115+ 115- "));
+    // A 70 ms tap counts even with no tick in between; a 20 ms blip does not.
+    out.clear();
+    f.raw(114, true, 9000, out); f.raw(114, false, 9070, out); f.tick(9500, out);
+    CHECK_EQ(text(out), std::string("114+ 114- "));
+    out.clear();
+    f.raw(114, true, 10000, out); f.raw(114, false, 10020, out); f.tick(10500, out);
+    CHECK_EQ(text(out), std::string());
+    // Two presses 400 ms apart are two presses.
+    f.raw(115, true, 11000, out); f.raw(115, false, 11100, out); f.raw(115, true, 11500, out); f.raw(115, false, 11600, out);
+    f.tick(12000, out);
+    CHECK_EQ(text(out), std::string("115+ 115- 115+ 115- "));
+    // Done held 3 s on a weak contact, gaps up to 300 ms: one long press.
+    out.clear();
+    f.raw(353, true, 20000, out);
+    for (int t = 20400; t < 23000; t += 400) { f.raw(353, false, t, out); f.raw(353, true, t + 300, out); }
+    f.tick(23050, out);
+    CHECK_EQ(text(out), std::string("353+ "));
+    f.raw(353, false, 23100, out); f.tick(23500, out);
+    CHECK_EQ(text(out), std::string("353+ 353- "));
+    out.clear();
+    f.raw(115, true, 30000, out); f.raw(115, false, 30100, out); f.raw(115, true, 30500, out); f.raw(115, false, 30600, out);
+    f.tick(31000, out);
+    CHECK_EQ(text(out), std::string("115+ 115- 115+ 115- "));
+    // Off (0, 0): events pass through at once.
+    out.clear();
+    f.configure(0, 0);
+    f.raw(352, true, 0, out); f.raw(352, false, 1, out);
+    CHECK_EQ(text(out), std::string("352+ 352- "));
+}
+
+void testLog() {
+    char folder[] = "/tmp/sippager-log-XXXXXX";
+    CHECK(mkdtemp(folder) != nullptr);
+    const std::string path = std::string(folder) + "/calls.json";
+    const time_t now = time(nullptr);
+    {
+        CallLog log(path, 3);
+        log.add({now - 86400 * 2, "call", "100", "answered", 12});
+        log.add({now, "cpr", "300", "not answered", 0});
+        log.add({now, "page", "101", "page", 30});
+        log.add({now, "call", "100", "cleared", 0});
+        CHECK_EQ(log.entries().size(), 3u);   // the oldest is gone
+        CHECK_EQ(log.entries().front().result, std::string("cleared"));
+    }
+    CallLog again(path, 3);
+    again.load();
+    CHECK_EQ(again.entries().size(), 3u);
+    CHECK_EQ(again.today(now, "page"), 1);
+    CHECK_EQ(again.today(now, ""), 3);
+    CHECK_EQ(again.today(now, "call", "cleared"), 1);
+    unlink(path.c_str());
+    rmdir(folder);
+}
+}
+
+int main() {
+    testJalali();
+    testSettings();
+    testNurseCall();
+    testMenu();
+    testSip();
+    testAuth();
+    testLog();
+    testKeyFilter();
+    std::cout << checks - failures << "/" << checks << " checks passed" << std::endl;
+    return failures ? 1 : 0;
+}

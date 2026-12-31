@@ -1,0 +1,88 @@
+/* The SIP Pager's panel, in the light glass style of the network audio
+   panel (IoTCPlusPlus html/assets/css): Vazir, teal accent, glass cards. */
+@font-face{font-family:Panel;font-weight:400;src:url('/fonts/Vazir-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:Panel;font-weight:700;src:url('/fonts/Vazir-Bold.ttf') format('truetype');font-display:swap}
+:root{
+  --accent:#087f83;--accent-soft:#e0f2ef;--ink:#173c46;--muted:#637e86;--line:#d5e4e5;
+  --glass:rgba(255,255,255,.80);--danger:#b33948;--warn:#95531a;--warn-bg:#fff4e4;--ok:#1f8f5f;
+  --call:#3b82f6;--pillow:#8b5cf6;--wc:#f59e0b;--cpr:#ef4444;--shadow:0 12px 40px #214a5514;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{font-family:Panel,Tahoma,sans-serif;color:var(--ink);background:#eef5f5;font-size:15px;line-height:1.7}
+.backdrop{position:fixed;inset:0;z-index:-1;background:
+  radial-gradient(900px 500px at 85% -10%,#bfe3e0 0,transparent 60%),
+  radial-gradient(700px 500px at -10% 110%,#d7e9f5 0,transparent 60%),#eef5f5}
+.hidden{display:none!important}
+.glass{background:var(--glass);border:1px solid #fff;border-radius:18px;box-shadow:var(--shadow);backdrop-filter:blur(12px)}
+h1{font-size:19px;margin:0}
+h2{font-size:16px;margin:0 0 12px}
+.muted{color:var(--muted)}
+.small{font-size:12.5px}
+.error{color:var(--danger);min-height:1.5em;margin:0}
+button{font:inherit;cursor:pointer;border-radius:11px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:8px 16px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{background:#fff;border-color:#e8c5ca;color:var(--danger)}
+button.ghost{background:transparent}
+button:disabled{opacity:.5;cursor:default}
+input,select{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 10px;width:100%}
+input:focus,select:focus{outline:2px solid #087f8344;border-color:var(--accent)}
+input[type=checkbox]{width:auto;accent-color:var(--accent)}
+input[type=range]{padding:0;accent-color:var(--accent)}
+input.ltr,.ltr{direction:ltr;text-align:left}
+label{display:block;font-size:13.5px;color:var(--muted)}
+label input,label select{margin-top:4px}
+
+.login{min-height:100vh;display:grid;place-items:center;padding:20px}
+.login-card{width:min(380px,100%);padding:28px;display:grid;gap:14px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand p{margin:0;font-size:12.5px;color:var(--muted)}
+.logo{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-size:22px;color:#fff;background:linear-gradient(135deg,#0ea5a5,#087f83)}
+
+#panel{max-width:1180px;margin:0 auto;padding:16px}
+.top{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;gap:12px;flex-wrap:wrap}
+.top-end{display:flex;align-items:center;gap:10px}
+.pill{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:99px;padding:4px 12px;font-size:13px}
+.pill i{width:9px;height:9px;border-radius:50%;background:#aab}
+.pill.ok i{background:var(--ok)}.pill.progress i{background:var(--wc)}.pill.failed i,.pill.off i{background:var(--danger)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.tabs button{border-radius:99px;background:#ffffffaa}
+.tabs button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.card{padding:18px}
+.banner{padding:10px 14px;border-radius:12px;margin-bottom:12px;border:1px solid}
+.banner.warn{background:var(--warn-bg);color:var(--warn);border-color:#ebd4b5}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}
+.facts dt{color:var(--muted);font-size:13px}
+.facts dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+.row-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.alerts{display:grid;gap:8px}
+.alerts .empty{color:var(--muted)}
+.alert{display:flex;justify-content:space-between;align-items:center;border-radius:12px;padding:8px 12px;color:#fff}
+.alert small{opacity:.9}
+.alert-call,.alert.call{background:var(--call);border-color:var(--call);color:#fff}
+.alert-pillow,.alert.pillow{background:var(--pillow);border-color:var(--pillow);color:#fff}
+.alert-wc,.alert.wc{background:var(--wc);border-color:var(--wc);color:#fff}
+.alert-cpr,.alert.cpr{background:var(--cpr);border-color:var(--cpr);color:#fff}
+
+.form{display:grid;gap:14px}
+.form.narrow{max-width:440px}
+.form fieldset{border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.form legend{font-weight:700;padding:0 6px;color:var(--ink)}
+.form .wide{grid-column:1/-1}
+.check{display:flex;align-items:center;gap:8px;color:var(--ink)}
+.check input{margin:0}
+.form-actions{display:flex;gap:10px;align-items:center}
+.hint{font-size:12px;color:var(--muted);margin:2px 0 0}
+.range-row{display:flex;align-items:center;gap:10px}
+.range-row output{min-width:3em;font-weight:700;color:var(--ink)}
+.key-table{width:100%;border-collapse:collapse}
+.key-table td,.key-table th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{color:var(--muted);font-weight:400;text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:6px 8px;border-bottom:1px solid #e8f0f0}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:var(--shadow)}
+.toast.bad{background:var(--danger)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

@@ -1,0 +1,25 @@
+# The SIP Pager: screen, keys, nurse calls, pages and the web panel.
+# It runs as root: it needs /dev/fb0, /dev/input, the relay's GPIO line,
+# the backlight and port 80. The screen comes up without a network; SIP
+# registers when the network is there.
+[Unit]
+Description=MahanPi SIP Pager
+After=sound.target systemd-networkd.service
+Wants=sound.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/opt/sippager/sippager --config /etc/sippager/config.json --state /var/lib/sippager --web /opt/sippager/web --fonts /opt/sippager/fonts
+Environment=QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0
+StateDirectory=sippager
+StateDirectoryMode=0700
+ConfigurationDirectory=sippager
+ConfigurationDirectoryMode=0700
+WatchdogSec=30
+Restart=always
+RestartSec=3
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

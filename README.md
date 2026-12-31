@@ -1,0 +1,83 @@
+# MahanPi SIP Pager 2.0
+
+The nurse call and paging terminal with the 4.3-inch screen (480 x 272),
+rebuilt for **Ubuntu 24.04** and the **6.12 kernel** on the Allwinner V3s
+(64 MB RAM). The old design (Ubuntu 16, kernel 5.2, Qt 5.9) is kept in
+`Old design/`.
+
+![screens](docs/screens.png)
+
+## What it does
+
+- **Nurse calls.** Call, Under Pillow, WC and CPR each dial their own SIP
+  extension and show a full-screen alert in their colour (call blue, pillow
+  violet, WC amber, CPR red). Priority: CPR, WC, then Call and Pillow. An
+  unanswered call is hung up after `ring_timeout_seconds` and dialled again
+  after `redial_seconds` until a nurse answers or the call is cancelled.
+  Done cancels Call and Pillow, CPR Done cancels CPR, WC cancel cancels WC.
+- **Pages.** An incoming SIP call from an allowed number (from the pager's own
+  SIP server only, by default) is answered at once on the speaker; the
+  amplifier's relay is on while there is sound. Other callers are declined.
+- **The screen.** Clock, Jalali and Gregorian date, extension, address and
+  today's calls; Persian (right to left) or English; two themes, Classic and
+  Modern, in the style of the network audio panel (IoTCPlusPlus).
+- **Soft keys.** The four keys under the screen have no labels: the bar at the
+  bottom of the screen shows above each key what it does now. Left to right:
+  Call (115), CPR (114), Done (353), CPR Done (352).
+- **Menu.** Hold Done for 3 s. Done = next, CPR Done = OK, Call = back; CPR
+  still calls. Speaker volume, microphone, brightness, theme, language,
+  network, SIP status, call log, about, restart, shut down. It closes itself
+  after 30 s without a key.
+- **Web panel** on port 80 (same look, Persian): status, test calls, all
+  settings, call log, the panel's password. The first password is the last 8
+  characters of the board's serial number (shown in the menu under Network).
+- **Call log** of the last 200 calls, pages and declined calls.
+
+## Building
+
+On an Ubuntu 24.04 PC (`qtbase5-dev`, `liblinphone-dev`, `libevent-dev`,
+`libssl-dev`):
+
+    make            # build/host/sippager, for trying it on the PC
+    make test       # the logic tests: settings, keys, nurse calls, menu, dates
+    make preview    # every screen as a PNG in build/preview/
+
+For the board, on the cross-compiling PC that has the static Qt 5.15.16
+(`/opt/qt5.15-armhf-static`) and the armhf sysroot
+(`/opt/mahanpi-armhf-sysroot`) of IoTCPlusPlus `os-image/build-mahanpi.sh`:
+
+    make CROSS=1    # build/arm/sippager
+
+The SD card image (Ubuntu 24.04 armhf, the kernel, the program, its service):
+
+    ./os-image/build-sippager-image.sh --iot ~/IoTCPlusPlus --boot BOOT --modules MODULES
+
+`os-image/kernel/` holds the tested device tree and the pager's kernel patches.
+
+## On the board
+
+| what | where |
+|---|---|
+| program | `/opt/sippager/sippager` (`sippager.service`, watchdog 30 s) |
+| settings | `/etc/sippager/config.json` (mode 0600; written by the web panel) |
+| call log | `/var/lib/sippager/calls.json` |
+| web panel, fonts | `/opt/sippager/web`, `/opt/sippager/fonts` |
+
+A broken settings file is not overwritten: the pager starts with the defaults
+and says so on the screen and in the web panel.
+
+## Settings file
+
+Every field is optional; a missing one keeps its default. The web panel shows
+them all. Some that are only in the file:
+
+- `keys`: what each key code does: `raise:call`, `clear:call,pillow`,
+  `menu:ok`, `volume:up`, `none` ...
+- `menu.open_key`, `menu.hold_seconds`, `menu.keys` (`down`, `up`, `ok`, `back`)
+- `display.soft_keys`: the key codes under the screen, left to right
+  (empty: key names in the footer instead)
+- `input.debounce_ms` (50) and `input.settle_ms` (350): a key counts once
+  it has been down 50 ms; a press ends after 350 ms with no key down, so a
+  worn contact that opens for a moment is still one press
+- `audio.mixer_init`: amixer commands run at start (DAC 63, Mic1 capture on)
+- `relay`: GPIO chip and line of the amplifier relay (PB3: `1c20800.pinctrl` 35)
