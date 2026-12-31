@@ -27,7 +27,7 @@ struct InfoRow {
 };
 
 struct Model {
-    enum class Screen { Home, Alert, Page, Menu, Edit, Info, Confirm, Message };
+    enum class Screen { Home, Alert, Page, Menu, Edit, Info, Confirm, Message, Patient };
     Screen screen = Screen::Home;
     bool rtl = true;
     std::string title;                 // the header
@@ -44,10 +44,21 @@ struct Model {
     std::vector<SoftKey> softKeys;
     std::string notice;                // footer, in warning colour (a bad settings file)
 
-    // Home
+    // Home: the patient's card at the start edge, the clock at the end.
     std::string clock, jalali, gregorian;
-    std::vector<InfoRow> cards;        // up to three
+    std::vector<InfoRow> cards;        // unused on the home screen since the patient card
     std::string hint;
+    std::string patientLabel, patientName;   // name empty: patientMissing is shown
+    std::string patientMissing;
+    std::string roomLabel, room, bedLabel, bed, doctorLabel, doctor;
+    std::string warning;               // SIP or network down: a red line on the clock card
+    // Patient (the details page): the rows under the name, room, bed and doctor.
+    std::string admittedLabel, admitted;
+    std::string allergiesLabel, allergies;   // allergies empty: allergiesNone, dim
+    std::string allergiesNone;
+    std::string fallLabel, fall;
+    int fallLevel = 0;                       // 0 unknown, 1 low, 2 medium, 3 high
+    std::string dietLabel, diet, noteLabel, note;
 
     // Alert
     int alert = 0;                     // config::Alert

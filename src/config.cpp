@@ -161,9 +161,10 @@ Settings defaults() {
     // The pager on the test bench (6.12, 2026-12-31) has four keys, right
     // to left: CPR Done 352 (0.76-0.89 V), Done 353 (0.57-0.63 V), CPR 114
     // (0.35 V), Call 115 (0.13 V). WC, WC cancel and Under Pillow are not on
-    // its panel (outside units, by their voltages). Hold Done 3 s for the
+    // its panel (outside units, by their voltages). Hold Done 5 s for the
     // menu; there Done is next, CPR Done is OK and Call is back (WC cancel
     // too, where there is one). CPR is never a menu key: it always calls.
+    // Hold CPR Done 5 s for the patient's details (detailsKey).
     // 130 to 132 work the menu where they are read.
     const std::pair<int, const char*> table[] = {
         {115, "raise:call"}, {28, "raise:pillow"}, {1, "raise:wc"}, {114, "raise:cpr"},
@@ -192,6 +193,7 @@ Settings fromJson(const json& document) {
     Settings s = defaults();
     const json& device = section(document, "device");
     readString(device, "device", "name", s.deviceName, 64);
+
     readChoice(device, "device", "language", s.language, {"fa", "en"});
 
     const json& sip = section(document, "sip");
@@ -264,6 +266,7 @@ Settings fromJson(const json& document) {
     const json& menu = section(document, "menu");
     readInt(menu, "menu", "open_key", s.menuOpenKey, 1, 767);
     readInt(menu, "menu", "hold_seconds", s.menuHoldSeconds, 1, 10);
+    readInt(menu, "menu", "details_key", s.detailsKey, 0, 767);
     if (const json* list = member(menu, "keys")) {
         if (!list->is_object()) bad("menu.keys", "must be an object: key code -> down, ok or back");
         s.menuKeys.clear();
@@ -368,7 +371,7 @@ json toJson(const Settings& s, bool withSecrets) {
         {"sip", sip},
         {"alerts", alerts},
         {"keys", keys},
-        {"menu", {{"open_key", s.menuOpenKey}, {"hold_seconds", s.menuHoldSeconds}, {"keys", menuKeys}}},
+        {"menu", {{"open_key", s.menuOpenKey}, {"hold_seconds", s.menuHoldSeconds}, {"details_key", s.detailsKey}, {"keys", menuKeys}}},
         {"audio", {{"playback_device", s.playbackDevice}, {"capture_device", s.captureDevice},
                    {"mixer_card", s.mixerCard}, {"playback_control", s.playbackControl},
                    {"capture_control", s.captureControl}, {"speaker_volume", s.speakerVolume},

@@ -342,6 +342,7 @@ const FORMS = {
       fieldset('منوی صفحه', [
         field('menu.open_key', 'کلید باز کردن منو (کد)', 'number', { min: 1, max: 767, hint: 'این کلید را نگه دارید تا منو باز شود؛ فشار کوتاه کار خودش را می‌کند.' }),
         field('menu.hold_seconds', 'مدت نگه داشتن (ثانیه)', 'number', { min: 1, max: 10 }),
+        field('menu.details_key', 'کلید اطلاعات بیمار (کد، ۰ = ندارد)', 'number', { min: 0, max: 767, hint: 'همین مدت نگه دارید تا اطلاعات بیمار (patient.json) نشان داده شود؛ فشار کوتاه کار خودش را می‌کند.' }),
       ]),
       fieldset('ورودی', [
         field('input.device', 'دستگاه ورودی (خالی: خودکار)', 'text', { placeholder: '/dev/input/event0' }),

@@ -15,16 +15,24 @@ rebuilt for **Ubuntu 24.04** and the **6.12 kernel** on the Allwinner V3s
   unanswered call is hung up after `ring_timeout_seconds` and dialled again
   after `redial_seconds` until a nurse answers or the call is cancelled.
   Done cancels Call and Pillow, CPR Done cancels CPR, WC cancel cancels WC.
+  The call keys (Call, CPR) have no hold action, so a long press never makes
+  a wrong call; Done and CPR Done act on release, or at once when they cancel
+  a call that is on.
 - **Pages.** An incoming SIP call from an allowed number (from the pager's own
   SIP server only, by default) is answered at once on the speaker; the
   amplifier's relay is on while there is sound. Other callers are declined.
-- **The screen.** Clock, Jalali and Gregorian date, extension, address and
-  today's calls; Persian (right to left) or English; two themes, Classic and
-  Modern, in the style of the network audio panel (IoTCPlusPlus).
+- **The screen.** The patient (name, room, bed, doctor), the clock and the
+  Jalali and Gregorian date; a red line when SIP or the network is down, so
+  the pager never stops calling unseen. The extension and address are in the
+  menu (SIP status, Network). Persian (right to left) or English; two themes,
+  Classic and Modern, in the style of the network audio panel (IoTCPlusPlus).
+- **Patient details.** Hold CPR Done for 5 s: admission date, allergies (in
+  red), fall risk (in its colour), diet and a note. Any key closes the page,
+  and so do 25 s; Call and CPR still call at once. Not over a call or a page.
 - **Soft keys.** The four keys under the screen have no labels: the bar at the
   bottom of the screen shows above each key what it does now. Left to right:
   Call (115), CPR (114), Done (353), CPR Done (352).
-- **Menu.** Hold Done for 3 s. Done = next, CPR Done = OK, Call = back; CPR
+- **Menu.** Hold Done for 5 s. Done = next, CPR Done = OK, Call = back; CPR
   still calls. Speaker volume, microphone, brightness, theme, language,
   network, SIP status, call log, about, restart, shut down. It closes itself
   after 30 s without a key.
@@ -61,10 +69,23 @@ The SD card image (Ubuntu 24.04 armhf, the kernel, the program, its service):
 | program | `/opt/sippager/sippager` (`sippager.service`, watchdog 30 s) |
 | settings | `/etc/sippager/config.json` (mode 0600; written by the web panel) |
 | call log | `/var/lib/sippager/calls.json` |
+| patient | `/var/lib/sippager/patient.json` (mode 0600; see below) |
 | web panel, fonts | `/opt/sippager/web`, `/opt/sippager/fonts` |
 
 A broken settings file is not overwritten: the pager starts with the defaults
 and says so on the screen and in the web panel.
+
+## Patient file
+
+Until reception or the nurse call server's API writes it, the patient is a
+JSON file written by hand, `/var/lib/sippager/patient.json` (mode 0600, apart
+from the settings). The pager reads it again within 2 s of a change, without a
+restart. A missing or bad file shows "No patient entered"; the log says only
+which field is wrong, never what the file holds. Every field is text and may
+be left out; `fall_risk` is `low`, `medium` or `high`; other fields are
+ignored. A made-up example is `os-image/patient.example.json`:
+
+    sudo install -m 600 os-image/patient.example.json /var/lib/sippager/patient.json
 
 ## Settings file
 
@@ -73,7 +94,9 @@ them all. Some that are only in the file:
 
 - `keys`: what each key code does: `raise:call`, `clear:call,pillow`,
   `menu:ok`, `volume:up`, `none` ...
-- `menu.open_key`, `menu.hold_seconds`, `menu.keys` (`down`, `up`, `ok`, `back`)
+- `menu.open_key` (353), `menu.hold_seconds` (5), `menu.details_key` (352,
+  held as long for the patient's details; 0: none), `menu.keys` (`down`,
+  `up`, `ok`, `back`)
 - `display.soft_keys`: the key codes under the screen, left to right
   (empty: key names in the footer instead)
 - `input.debounce_ms` (50) and `input.settle_ms` (350): a key counts once

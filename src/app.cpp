@@ -20,7 +20,8 @@ void ScreenWindow::paintEvent(QPaintEvent*) {
 
 App::App(Paths paths, std::string version)
     : paths_(std::move(paths)), version_(std::move(version)), store_(paths_.config),
-      log_(paths_.state.empty() ? std::string() : paths_.state + "/calls.json") {}
+      log_(paths_.state.empty() ? std::string() : paths_.state + "/calls.json"),
+      patientFile_(paths_.state.empty() ? std::string() : paths_.state + "/patient.json") {}
 
 App::~App() {
     iterateTimer_.stop();
@@ -102,8 +103,16 @@ bool App::start() {
     holdTimer_.setSingleShot(true);
     QObject::connect(&holdTimer_, &QTimer::timeout, this, [this] {
         holdFired_ = true;
-        menu_.open(settings_);
-        menuActivity_ = time(nullptr);
+        const time_t now = time(nullptr);
+        if (holdCode_ == settings_.detailsKey && holdCode_ != settings_.menuOpenKey) {
+            // The patient's details, never over a call or a page.
+            if (board_.any() || phone_.pageActive()) return;
+            details_ = true;
+            detailsUntil_ = now + 25;
+        } else {
+            menu_.open(settings_);
+            menuActivity_ = now;
+        }
         repaint();
     });
     relayOffTimer_.setSingleShot(true);
@@ -111,6 +120,7 @@ bool App::start() {
         if (!phone_.audioActive()) relay_.set(false);
     });
 
+    readPatient();
     lastActivity_ = time(nullptr);
     updateStatus(lastActivity_);
     sys::notify("READY=1\nSTATUS=" + std::string(phone_.started() ? "SIP started" : "SIP off"));
@@ -169,6 +179,7 @@ void App::openKeys() {
     for (const auto& entry : settings_.keys) codes.insert(entry.first);
     for (const auto& entry : settings_.menuKeys) codes.insert(entry.first);
     codes.insert(settings_.menuOpenKey);
+    if (settings_.detailsKey > 0) codes.insert(settings_.detailsKey);
     const int opened = keys_.open(settings_.inputDevice, codes);
     if (opened == 0) std::cerr << "keys: no input device with the pager's keys" << std::endl;
     for (size_t i = 0; i < keys_.descriptors().size(); ++i) {
@@ -221,6 +232,13 @@ void App::onKey(int code, bool pressed) {
         }
         return;
     }
+    if (details_) {
+        // Any key closes the details; a call key also calls, at once.
+        details_ = false;
+        if (action.type == T::Raise) act(code, action, now);
+        repaint();
+        return;
+    }
     if (menu_.isOpen()) {
         menuActivity_ = now;
         // The menu's keys first (Call is "back" there); any other call key
@@ -232,14 +250,33 @@ void App::onKey(int code, bool pressed) {
         else if (action.type == T::Raise) { menu_.close(); act(code, action, now); }
         return;
     }
-    if (code == settings_.menuOpenKey) {
-        // Held: the menu; let go sooner: its own action (on release).
+    if (code == settings_.menuOpenKey || (settings_.detailsKey > 0 && code == settings_.detailsKey)) {
+        // A call that is on and this key clears: at once, no hold.
+        if (clearsActive(action)) { act(code, action, now); return; }
+        // Held: the menu or the details; let go sooner: its own action (on release).
         holdCode_ = code;
         holdFired_ = false;
         holdTimer_.start(settings_.menuHoldSeconds * 1000);
         return;
     }
     act(code, action, now);
+}
+
+bool App::clearsActive(const config::KeyAction& action) const {
+    if (action.type != T::Clear) return false;
+    for (Alert alert : action.clears)
+        if (board_.on(alert)) return true;
+    return false;
+}
+
+// patient.json: read again when it changed. Only the error goes to the log
+// (it names a field, never a value).
+void App::readPatient() {
+    if (!patientFile_.reload()) return;
+    if (!patientFile_.error().empty()) std::cerr << "patient: " << patientFile_.path() << " " << patientFile_.error() << std::endl;
+    else if (patientFile_.info().any()) std::cerr << "patient: read " << patientFile_.path() << std::endl;
+    else std::cerr << "patient: no patient (" << patientFile_.path() << " missing or empty)" << std::endl;
+    repaint();
 }
 
 void App::act(int code, const config::KeyAction& action, time_t now) {
@@ -311,6 +348,7 @@ void App::menuKey(T type) {
 
 void App::raise(Alert alert, time_t now) {
     if (menu_.isOpen()) menu_.close();
+    details_ = false;
     wake(now);
     if (!board_.raise(alert, now)) std::cerr << "call " << config::alertCode(alert) << " is switched off" << std::endl;
     iterate();
@@ -427,9 +465,12 @@ void App::tick() {
     if (!message_.empty() && now >= messageUntil_) { message_.clear(); changed = true; }
     // Call is a menu key while the menu is open: it closes itself soon.
     if (menu_.isOpen() && now - menuActivity_ > 30) { menu_.close(); changed = true; }
+    // The details close by themselves, and when a call or a page starts.
+    if (details_ && (now >= detailsUntil_ || board_.any() || phone_.pageActive())) { details_ = false; changed = true; }
+    if (ticks_ % 8 == 0) readPatient();
     if (ticks_ % 20 == 0) network_ = sys::network();
     // The backlight dims when nothing happens; a call keeps it bright.
-    const bool busy = board_.any() || phone_.pageActive() || phone_.outgoingActive() || menu_.isOpen();
+    const bool busy = board_.any() || phone_.pageActive() || phone_.outgoingActive() || menu_.isOpen() || details_;
     if (busy) lastActivity_ = now;
     if (!dimmed_ && settings_.dimAfterSeconds > 0 && now - lastActivity_ >= settings_.dimAfterSeconds) {
         dimmed_ = true;
@@ -470,6 +511,8 @@ screen::State App::state(time_t now) const {
     st.messageBody = messageBody_;
     st.messageError = messageError_;
     st.flash = flash_;
+    st.patient = patientFile_.info();
+    st.details = details_;
     return st;
 }
 

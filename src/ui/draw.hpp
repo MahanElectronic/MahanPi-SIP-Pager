@@ -356,6 +356,29 @@ inline void icon(QPainter& p, const QString& name, const QRectF& box, const QCol
         board.cubicTo(15, 19.8, 13.8, 21, 12, 21); board.cubicTo(7, 21, 3, 17, 3, 12); board.cubicTo(3, 7, 7, 3, 12, 3);
         p.drawPath(board);
         dot(7.6, 11.4, 1.55); dot(10, 7.4, 1.55); dot(14.6, 7.3, 1.55); dot(17.4, 10.6, 1.55);
+    } else if (name == "person") {
+        p.drawEllipse(QPointF(12, 8), 3.8, 3.8);
+        QPainterPath body;
+        body.moveTo(4.5, 20.5);
+        body.cubicTo(5.5, 14, 18.5, 14, 19.5, 20.5);
+        p.drawPath(body);
+    } else if (name == "bed") {
+        p.drawLine(QPointF(3, 6), QPointF(3, 19));
+        p.drawLine(QPointF(3, 15.5), QPointF(21, 15.5));
+        p.drawLine(QPointF(21, 11.5), QPointF(21, 19));
+        p.drawRoundedRect(QRectF(5.5, 9.5, 4.8, 3.4), 1.4, 1.4);
+        p.drawRoundedRect(QRectF(11.5, 10.5, 9.5, 5), 1.5, 1.5);
+    } else if (name == "door") {
+        p.drawRoundedRect(QRectF(6.5, 3, 11, 18), 1.5, 1.5);
+        dot(14.6, 12.5, 1.3);
+        p.drawLine(QPointF(3.5, 21), QPointF(20.5, 21));
+    } else if (name == "doctor") {
+        // A stethoscope.
+        QPainterPath s;
+        s.moveTo(6, 3.5); s.lineTo(6, 8.5); s.cubicTo(6, 13.5, 13.5, 13.5, 13.5, 8.5); s.lineTo(13.5, 3.5);
+        s.moveTo(9.75, 12.3); s.lineTo(9.75, 15.5); s.cubicTo(9.75, 21, 18, 21, 18, 15.5); s.lineTo(18, 14.2);
+        p.drawPath(s);
+        p.drawEllipse(QPointF(18, 12), 2.2, 2.2);
     } else if (name == "pillow") {
         // A pillow with its seam and a button in the middle.
         QPainterPath pillow;

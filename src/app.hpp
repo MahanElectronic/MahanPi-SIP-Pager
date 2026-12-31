@@ -8,6 +8,7 @@
 #include "key_filter.hpp"
 #include "keys.hpp"
 #include "menu.hpp"
+#include "patient.hpp"
 #include "nurse_call.hpp"
 #include "relay.hpp"
 #include "screen_model.hpp"
@@ -56,6 +57,8 @@ private:
     void onKey(int code, bool pressed);
     void act(int code, const config::KeyAction& action, time_t now);
     void menuKey(config::KeyAction::Type type);
+    bool clearsActive(const config::KeyAction& action) const;
+    void readPatient();
     void raise(config::Alert alert, time_t now);
     void clear(const std::vector<config::Alert>& alerts, time_t now);
     void onPhone(sip::Phone::Event event, const std::string& text);
@@ -91,9 +94,12 @@ private:
     std::string callingExtension_;
     time_t callConnectedAt_ = 0;
     time_t pageStartedAt_ = 0;
-    // The key held to open the menu.
+    // The key held to open the menu or the patient's details.
     int holdCode_ = -1;
     bool holdFired_ = false;
+    patient::File patientFile_;
+    bool details_ = false;
+    time_t detailsUntil_ = 0;
     time_t lastActivity_ = 0;
     time_t menuActivity_ = 0;
     bool dimmed_ = false;

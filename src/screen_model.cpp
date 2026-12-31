@@ -33,7 +33,7 @@ int clearKey(const config::Settings& s, Alert alert) {
         }
     return best;
 }
-enum class Keys { Normal, Main, Edit, Info, Confirm };
+enum class Keys { Normal, Main, Edit, Info, Confirm, Details };
 
 std::string clearWord(const std::vector<Alert>& clears) {
     const auto has = [&](Alert a) { return std::find(clears.begin(), clears.end(), a) != clears.end(); };
@@ -54,7 +54,11 @@ void softKeys(ui::Model& m, const State& st, Keys page, const char* okWord = "OK
         const config::KeyAction action = found == s.keys.end() ? config::KeyAction() : found->second;
         const bool menuType = action.type == T::MenuDown || action.type == T::MenuUp || action.type == T::MenuOk ||
                               action.type == T::MenuBack;
-        if (page != Keys::Normal) {
+        if (page == Keys::Details) {
+            // The call keys call at once; any other key closes the page.
+            if (action.type == T::Raise) { k.label = alertName(action.alert); k.alert = static_cast<int>(action.alert); }
+            else k.label = tr("Close");
+        } else if (page != Keys::Normal) {
             const auto entry = s.menuKeys.find(code);
             const T type = entry != s.menuKeys.end() ? entry->second : menuType ? action.type : T::None;
             switch (type) {
@@ -92,6 +96,8 @@ void softKeys(ui::Model& m, const State& st, Keys page, const char* okWord = "OK
             }
             if (code == s.menuOpenKey)
                 k.sub = texts::persian() ? "نگه دارید: منو" : "Hold: menu";
+            else if (code == s.detailsKey && !alertOn)   // no details over a call
+                k.sub = texts::persian() ? "نگه دارید: جزئیات" : "Hold: details";
         }
         m.softKeys.push_back(k);
     }
@@ -207,6 +213,19 @@ std::vector<ui::InfoRow> infoRows(const State& st, menu::Item item) {
         break;
     }
     return rows;
+}
+
+// The patient's name, room, bed and doctor (home and the details page).
+static void patientFields(ui::Model& m, const patient::Info& p) {
+    m.patientLabel = tr("Patient");
+    m.patientName = p.name;
+    m.patientMissing = tr("No patient entered");
+    m.roomLabel = tr("Room");
+    m.room = texts::digits(p.room);
+    m.bedLabel = tr("Bed");
+    m.bed = texts::digits(p.bed);
+    m.doctorLabel = tr("Doctor");
+    m.doctor = p.doctor;
 }
 
 ui::Model build(const State& st) {
@@ -379,6 +398,32 @@ ui::Model build(const State& st) {
         return m;
     }
 
+    // The patient's details (held CPR Done; never over a call or a page).
+    if (st.details) {
+        m.screen = ui::Model::Screen::Patient;
+        m.title = tr("Patient details");
+        patientFields(m, st.patient);
+        const patient::Info& p = st.patient;
+        m.admittedLabel = tr("Admitted");
+        m.admitted = texts::digits(p.admitted);
+        m.allergiesLabel = tr("Allergies");
+        m.allergies = p.allergies;
+        m.allergiesNone = tr("None known");
+        m.fallLabel = tr("Fall risk");
+        switch (p.fallRisk) {
+        case patient::FallRisk::High: m.fall = tr("High"); m.fallLevel = 3; break;
+        case patient::FallRisk::Medium: m.fall = tr("Medium"); m.fallLevel = 2; break;
+        case patient::FallRisk::Low: m.fall = tr("Low"); m.fallLevel = 1; break;
+        default: break;
+        }
+        m.dietLabel = tr("Diet");
+        m.diet = p.diet;
+        m.noteLabel = tr("Note");
+        m.note = p.note;
+        softKeys(m, st, Keys::Details);
+        return m;
+    }
+
     // Home.
     m.screen = ui::Model::Screen::Home;
     tm local{};
@@ -386,16 +431,19 @@ ui::Model build(const State& st) {
     m.clock = texts::clock(local.tm_hour, local.tm_min);
     m.jalali = texts::jalaliDate(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_wday);
     m.gregorian = texts::gregorianDate(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
-    m.cards.push_back({tr("Extension"),
-                       s.username.empty() ? tr("Not set up") : s.username + (s.server.empty() ? "" : "@" + s.server),
-                       !s.username.empty(), "phone"});
-    m.cards.push_back({tr("Address"), st.network.address.empty() ? tr("No network") : st.network.address,
-                       !st.network.address.empty(), "network"});
-    if (!st.notice.empty() && !s.softKeys.empty())   // the footer has the keys: the notice takes a card
-        m.cards.push_back({tr("Settings file"), st.notice, true, "warning"});
-    else
-        m.cards.push_back({tr("Today"), texts::number(st.callsToday) + " " + tr("calls") + "    " +
-                           texts::number(st.pagesToday) + " " + tr("pages"), false, "log"});
+    // The patient instead of the extension and address (they are in the
+    // menu: Network, SIP status), as the user asked on 2026-12-31.
+    m.patientLabel = tr("Patient");
+    patientFields(m, st.patient);
+    // A nurse call device must not stop working unseen: SIP or the network
+    // down is a red line on the clock card (the header's badge stays too).
+    const bool configured = !s.server.empty() && !s.username.empty();
+    if (st.network.address.empty()) m.warning = tr("No network: nurse calls cannot go out");
+    else if (!s.sipEnabled) m.warning = tr("SIP is off: nurse calls cannot go out");
+    else if (!configured) m.warning = tr("SIP is not set up: nurse calls cannot go out");
+    else if (st.registration == sip::Registration::Failed || st.registration == sip::Registration::Off)
+        m.warning = tr("SIP not registered: nurse calls cannot go out");
+    else if (!st.notice.empty()) m.warning = std::string(tr("Settings file")) + ": " + st.notice;
     const int open = s.menuOpenKey;
     m.hint = texts::persian() ? "برای منو، «" + keyName(open) + "» را " + texts::number(s.menuHoldSeconds) + " ثانیه نگه دارید"
                               : "Hold " + keyName(open) + " " + std::to_string(s.menuHoldSeconds) + " s for the menu";

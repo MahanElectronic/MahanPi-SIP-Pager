@@ -8,10 +8,12 @@
 #include "key_filter.hpp"
 #include "menu.hpp"
 #include "nurse_call.hpp"
+#include "patient.hpp"
 #include "sip_phone.hpp"
 #include "texts.hpp"
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <sys/stat.h>
@@ -434,10 +436,83 @@ void testLog() {
     unlink(path.c_str());
     rmdir(folder);
 }
+
+void testPatient() {
+    // The menu and the details: Done and CPR Done, held 5 s (the user's choice).
+    const config::Settings d = config::defaults();
+    CHECK_EQ(d.menuOpenKey, 353);
+    CHECK_EQ(d.detailsKey, 352);
+    CHECK_EQ(d.menuHoldSeconds, 5);
+    {
+        config::json doc = config::toJson(d, true);
+        doc["menu"]["details_key"] = 0;
+        CHECK_EQ(config::fromJson(doc).detailsKey, 0);
+        doc["menu"]["details_key"] = 900;
+        bool refused = false;
+        try { config::fromJson(doc); } catch (const std::exception&) { refused = true; }
+        CHECK(refused);
+    }
+
+    // parse(): every field, unknown fields ignored, errors name the field only.
+    const patient::Info p = patient::parse(
+        R"({"room":"214","bed":"3","name":"Test Patient","doctor":"Dr Test","admitted":"1405/10/08",)"
+        R"("allergies":"latex","fall_risk":"high","diet":"low salt","note":"test","ward_id":7})");
+    CHECK_EQ(p.room, std::string("214"));
+    CHECK_EQ(p.bed, std::string("3"));
+    CHECK_EQ(p.name, std::string("Test Patient"));
+    CHECK_EQ(p.doctor, std::string("Dr Test"));
+    CHECK_EQ(p.admitted, std::string("1405/10/08"));
+    CHECK_EQ(p.allergies, std::string("latex"));
+    CHECK(p.fallRisk == patient::FallRisk::High);
+    CHECK_EQ(p.diet, std::string("low salt"));
+    CHECK(p.any() && p.details());
+    CHECK(!patient::parse("{}").any());
+    CHECK(patient::parse(R"({"fall_risk":"low"})").fallRisk == patient::FallRisk::Low);
+    CHECK(patient::parse(R"({"fall_risk":""})").fallRisk == patient::FallRisk::None);
+    CHECK(!patient::parse(R"({"name":"A","room":"1"})").details());
+    const auto refuses = [](const std::string& text, const std::string& secret) {
+        try { patient::parse(text); } catch (const std::invalid_argument& e) {
+            return std::string(e.what()).find(secret) == std::string::npos;   // the value never shows
+        }
+        return false;
+    };
+    CHECK(refuses("not json", "not json"));
+    CHECK(refuses("[1,2]", "1,2"));
+    CHECK(refuses(R"({"name":42})", "42"));
+    CHECK(refuses(R"({"fall_risk":"extreme"})", "extreme"));
+    CHECK(refuses("{\"name\":\"Secret\\nName\"}", "Secret"));
+    CHECK(refuses(R"({"name":")" + std::string(200, 'x') + R"("})", "xxxx"));
+
+    // File: read again only when it changes; missing or bad: no patient.
+    char folder[] = "/tmp/sippager-patient-XXXXXX";
+    CHECK(mkdtemp(folder) != nullptr);
+    const std::string path = std::string(folder) + "/patient.json";
+    patient::File file(path);
+    CHECK(file.reload());                       // first read: missing
+    CHECK(!file.info().any() && file.error().empty());
+    CHECK(!file.reload());                      // unchanged
+    { std::ofstream(path) << R"({"name":"One","room":"5"})"; }
+    CHECK(file.reload());
+    CHECK_EQ(file.info().name, std::string("One"));
+    CHECK(!file.reload());
+    { std::ofstream(path) << R"({"name":"Two, longer"})"; }
+    CHECK(file.reload());
+    CHECK_EQ(file.info().name, std::string("Two, longer"));
+    CHECK(file.info().room.empty());
+    { std::ofstream(path) << R"({"name":"Broken")"; }
+    CHECK(file.reload());
+    CHECK(!file.info().any());
+    CHECK(!file.error().empty());
+    unlink(path.c_str());
+    CHECK(file.reload());
+    CHECK(!file.info().any() && file.error().empty());
+    rmdir(folder);
+}
 }
 
 int main() {
     testJalali();
+    testPatient();
     testSettings();
     testNurseCall();
     testMenu();

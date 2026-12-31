@@ -31,6 +31,8 @@ screen::State sample(time_t now) {
     st.settings.alerts[0].extension = "100";
     st.settings.alerts[2].extension = "120";
     st.settings.alerts[3].extension = "199";
+    st.patient.room = "214";
+    st.patient.bed = "3";
     st.now = now;
     st.registration = sip::Registration::Ok;
     st.network.interface = "eth0";
@@ -83,7 +85,26 @@ int main(int argc, char** argv) {
             screen::State st = sample(now);
             st.settings.theme = theme;
             st.settings.language = language;
-            save(st, folder, prefix + "home");
+            {
+                // A made-up patient (patient.json).
+                screen::State patient = st;
+                const bool fa = std::string(language) == "fa";
+                patient.patient.name = fa ? "زهرا محمدی" : "Zahra Mohammadi";
+                patient.patient.doctor = fa ? "دکتر رضا کریمی" : "Dr Reza Karimi";
+                save(patient, folder, prefix + "home");
+                patient.details = true;
+                save(patient, folder, prefix + "details-empty");
+                patient.patient.admitted = "1405/10/08";
+                patient.patient.allergies = fa ? "پنی‌سیلین، لاتکس" : "Penicillin, latex";
+                patient.patient.fallRisk = patient::FallRisk::High;
+                patient.patient.diet = fa ? "کم‌نمک، دیابتی" : "Low salt, diabetic";
+                patient.patient.note = fa ? "بیمار ساختگی، فقط برای آزمایش" : "A made-up patient, for testing only";
+                save(patient, folder, prefix + "details");
+                patient.patient.fallRisk = patient::FallRisk::Medium;
+                patient.patient.allergies.clear();
+                save(patient, folder, prefix + "details-medium");
+            }
+            save(st, folder, prefix + "home-empty");
 
             // Alerts: CPR (flashing and not), WC with others on, a call waiting to redial.
             nurse_call::Board board;
@@ -148,6 +169,7 @@ int main(int argc, char** argv) {
 
             screen::State notice = st;
             notice.registration = sip::Registration::Failed;
+            save(notice, folder, prefix + "home-unregistered");
             notice.network = sys::Network();
             notice.notice = "sip.port: must be from 1 to 65535";
             save(notice, folder, prefix + "home-problems");

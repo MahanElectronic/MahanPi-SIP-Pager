@@ -6,6 +6,7 @@
 #include "config.hpp"
 #include "menu.hpp"
 #include "nurse_call.hpp"
+#include "patient.hpp"
 #include "sip_phone.hpp"
 #include "system.hpp"
 #include "ui/views.hpp"
@@ -34,6 +35,8 @@ struct State {
     std::string message, messageBody;   // a short message over everything ("Saved")
     bool messageError = false;
     bool flash = false;                 // CPR blinks
+    patient::Info patient;              // patient.json (empty: none entered)
+    bool details = false;               // the patient's details page is open
 };
 
 // The name of a key of the old device tree ("Done", "CPR Done", ...), in the

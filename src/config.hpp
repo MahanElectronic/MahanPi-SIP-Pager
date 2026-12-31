@@ -71,7 +71,11 @@ struct Settings {
     // MenuOk, MenuBack) instead of their own action. The call keys (Raise)
     // still raise their call and close the menu.
     int menuOpenKey = 353;              // Done
-    int menuHoldSeconds = 3;
+    int menuHoldSeconds = 5;            // the user's choice, 2026-12-31
+    // Held as long, detailsKey shows the patient's details (patient.json);
+    // a short press does its own action, and when that clears a call that is
+    // on it acts at once. 0: no details key.
+    int detailsKey = 352;               // CPR Done
     std::map<int, KeyAction::Type> menuKeys;
     // audio
     std::string playbackDevice, captureDevice;          // Linphone's sound card; empty: the board's codec
