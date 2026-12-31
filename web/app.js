@@ -144,6 +144,9 @@ async function loadStatus() {
     ['MQTT', (MQTT_STATES[m.state] || '—') + (m.why ? ' (' + m.why + ')' : m.state !== 'connected' && m.error ? ' (' + m.error + ')' : '')],
     ['سرور', m.broker || '—'], ['موضوع', m.topic || '—'],
     ['بیمار', p.error ? 'فایل نامعتبر: ' + p.error : p.entered ? 'ثبت شده' : 'ثبت نشده'],
+    ['پیام آخر سرور', p.refused ? 'رد شد: ' + p.refused + (p.entered ? ' (بیمار قبلی روی صفحه است)' : '')
+      : (p.not_read || []).length ? 'خوانده نشد: ' + p.not_read.join('، ') : 'درست'],
+    ...((p.cut || []).length ? [['بریده شد (بیش از سقف)', p.cut.join('، ')]] : []),
     ['آخرین پیام', p.received ? new Date(p.received * 1000).toLocaleString('fa-IR') : '—'],
   ]);
   facts($('netFacts'), [['رابط', s.network.interface], ['نشانی', s.network.address], ['ماسک', s.network.netmask], ['دروازه', s.network.gateway], ['MAC', s.network.mac]]);
@@ -303,6 +306,8 @@ const FORMS = {
         field('mqtt.password', 'رمز', 'password', { placeholder: settings.mqtt.has_password ? 'بدون تغییر' : '', hint: settings.mqtt.has_password ? 'خالی بگذارید تا رمز فعلی بماند.' : '' }),
         field('mqtt.topic', 'موضوع بیمار', 'text', { wide: true, hint: '{extension} داخلی و {serial} سریال دستگاه است. سرور اطلاعات بیمار را retained روی این موضوع می‌فرستد؛ پیام خالی یعنی ترخیص.' }),
         field('mqtt.status_topic', 'موضوع وضعیت (online / offline)', 'text', { wide: true }),
+        field('mqtt.error_topic', 'موضوع خطا (پیام بیمار ردشده یا ناقص)', 'text', { wide: true,
+            hint: 'retained؛ فقط نام فیلد و علت، بدون اطلاعات بیمار. با پیام درست بعدی پاک می‌شود.' }),
       ]),
       actions(),
     ];

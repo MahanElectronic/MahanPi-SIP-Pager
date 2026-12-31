@@ -332,7 +332,8 @@ Settings fromJson(const json& document) {
     readString(mqtt, "mqtt", "password", s.mqttPassword, 128);
     readString(mqtt, "mqtt", "topic", s.mqttTopic, 128);
     readString(mqtt, "mqtt", "status_topic", s.mqttStatusTopic, 128);
-    for (const std::string* t : {&s.mqttTopic, &s.mqttStatusTopic})
+    readString(mqtt, "mqtt", "error_topic", s.mqttErrorTopic, 128);
+    for (const std::string* t : {&s.mqttTopic, &s.mqttStatusTopic, &s.mqttErrorTopic})
         if (t->find_first_of("#+") != std::string::npos) bad("mqtt.topic", "must not have # or +");
     if (s.mqttTopic.empty()) bad("mqtt.topic", "must not be empty");
 
@@ -380,7 +381,7 @@ json toJson(const Settings& s, bool withSecrets) {
     json mqtt = {
         {"enabled", s.mqttEnabled}, {"host", s.mqttHost}, {"port", s.mqttPort}, {"tls", s.mqttTls},
         {"ca_file", s.mqttCaFile}, {"username", s.mqttUsername}, {"password", withSecrets ? s.mqttPassword : std::string()},
-        {"topic", s.mqttTopic}, {"status_topic", s.mqttStatusTopic},
+        {"topic", s.mqttTopic}, {"status_topic", s.mqttStatusTopic}, {"error_topic", s.mqttErrorTopic},
     };
     if (!withSecrets) mqtt["has_password"] = !s.mqttPassword.empty();
     json web = {{"port", s.webPort}};

@@ -90,6 +90,7 @@ struct Settings {
     std::string mqttUsername, mqttPassword;             // the password is a secret, like the SIP one
     std::string mqttTopic = "sippager/{extension}/patient";
     std::string mqttStatusTopic = "sippager/{extension}/status";
+    std::string mqttErrorTopic = "sippager/{extension}/error";   // a refused or partly read patient
     std::string mixerCard = "hw:0";                     // amixer, ALSA mixer and the key tones (plughw)
     std::string playbackControl = "Headphone", captureControl = "Mic1 Boost";
     int speakerVolume = 80, micVolume = 60;

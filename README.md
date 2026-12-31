@@ -96,12 +96,43 @@ as one JSON object; an **empty message discharges** the patient:
       "diet": "Low salt", "note": "..."
     }
 
-Every field is text and may be left out. `allergies` (red badge) and
-`blood_sugar` (amber badge; `true` also works) are shown on the home screen;
-leave them out when there is nothing. `fall_risk` is `low`, `medium` or
-`high`. Fields the pager does not know are ignored. A message that is not a
-valid patient is refused and the last patient stays; the log names the field,
-never a value.
+Every field is text and may be left out; numbers are read as text.
+`allergies` may also be a list of texts. They are shown on the home screen:
+`allergies` as a red badge, `blood_sugar` (a text, or `true`) as an amber
+one. `fall_risk` is `low`, `medium` or `high`.
+
+**Nothing reported is not the same as unreadable.** When the server sends a
+patient without an allergy or a blood sugar risk (the field left out, empty,
+`false`, `[]` or `"none"`), the details page says "فاقد گزارش ریسک" (no risk
+reported). With no patient it shows "—". A field that is there but cannot be
+read (a wrong type) shows "خوانده نشد" in amber, and the rest of the patient
+is still shown.
+
+Limits: allergies and note 1000 bytes (about 500 Persian letters), diet and
+blood sugar 256, name and doctor 128, the message 16 KB. Longer text is cut on
+a letter. Long allergies wrap over four lines across the details page. Text
+that is cut, or still does not fit, ends with "…", and the page adds in red
+"ادامه دارد؛ پروندهٔ بیمار را ببینید" (continued: see the patient's record).
+
+**A message the pager refuses** (not a JSON object, or over 16 KB) is not
+saved. The last patient stays, and a red line says "اطلاعات تازهٔ بیمار رد
+شد؛ این اطلاعات قبلی است" (with no patient: "اطلاعات بیمار از سرور رد شد"). It
+is on the home screen, and is the title of the details page, until a good
+message or a discharge arrives. A patient read only in part says "بخشی از
+اطلاعات بیمار خوانده نشد" (part of the patient information could not be read).
+
+**The pager tells the server**, retained on
+
+    sippager/<extension>/error            (mqtt.error_topic)
+
+with field names and the reason only, never patient data:
+
+    {"accepted": false, "reason": "not valid JSON", "shown": "previous", "time": 1798722482}
+    {"accepted": true, "not_read": ["allergies"], "reason": "wrong type; left out", "time": ...}
+    {"accepted": true, "cut": ["allergies"], "time": ...}
+
+`shown` is `previous` or `none`. A good message, or a discharge, clears the
+topic (an empty retained message). The log names the fields the same way.
 
 The broker is the SIP server's host (port 1883) unless `mqtt.host` names
 another, so a pager that calls already finds it; TLS (8883), a user name and a
@@ -150,6 +181,7 @@ them all. Some that are only in the file:
   it has been down 50 ms; a press ends after 350 ms with no key down, so a
   worn contact that opens for a moment is still one press
 - `mqtt`: `enabled`, `host` (empty: the SIP server), `port` (0: 1883 or
-  8883), `tls`, `ca_file`, `username`, `password`, `topic`, `status_topic`
+  8883), `tls`, `ca_file`, `username`, `password`, `topic`, `status_topic`,
+  `error_topic`
 - `audio.mixer_init`: amixer commands run at start (DAC 63, Mic1 capture on)
 - `relay`: GPIO chip and line of the amplifier relay (PB3: `1c20800.pinctrl` 35)

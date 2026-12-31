@@ -76,6 +76,13 @@ struct Callbacks {
 
 Client::~Client() { stop(); }
 
+bool Client::publish(const std::string& topic, const std::string& payload, bool retained) {
+    if (!handle_ || topic.empty() || state_.load() != State::Connected) return false;
+    MQTTAsync_responseOptions send = MQTTAsync_responseOptions_initializer;
+    return MQTTAsync_send(handle_, topic.c_str(), static_cast<int>(payload.size()), payload.empty() ? nullptr : payload.data(), 1,
+                          retained ? 1 : 0, &send) == MQTTASYNC_SUCCESS;
+}
+
 std::string Client::error() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return error_;

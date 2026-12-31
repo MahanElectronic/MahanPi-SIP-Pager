@@ -63,6 +63,9 @@ private:
     void applyMqtt();
     void mqttStateChanged();
     void patientMessage(const std::string& payload);
+    // Tells the server what was wrong with its last patient (field names and
+    // the reason only), retained on mqtt.error_topic; a good one clears it.
+    void reportPatient(bool accepted, const std::string& reason, const patient::Info* info);
     std::string mqttText() const;
     void raise(config::Alert alert, time_t now);
     void clear(const std::vector<config::Alert>& alerts, time_t now);
@@ -110,6 +113,7 @@ private:
     mqtt::Client::State mqttShown_ = mqtt::Client::State::Off;
     std::string mqttWhy_;              // why it is off (no broker, no extension)
     time_t patientReceivedAt_ = 0;
+    std::string patientRefused_;       // why the server's last patient was refused (empty: it was not)
     time_t mqttDownSince_ = 0;         // 0: connected (or MQTT off)
     bool details_ = false;
     time_t detailsUntil_ = 0;

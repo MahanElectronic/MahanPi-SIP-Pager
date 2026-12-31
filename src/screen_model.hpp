@@ -39,6 +39,8 @@ struct State {
     bool details = false;               // the patient's details page is open
     std::string mqtt;                   // the nurse call server's MQTT: Connected ...
     bool patientStale = false;          // MQTT on but not connected for 2 minutes
+    bool patientRefused = false;        // the server's last patient was refused (the previous one stays)
+    bool patientError = false;          // patient.json could not be read
 };
 
 // The name of a key of the old device tree ("Done", "CPR Done", ...), in the

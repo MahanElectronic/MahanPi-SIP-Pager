@@ -113,6 +113,33 @@ int main(int argc, char** argv) {
                 save(longer, folder, prefix + "home-long");
                 longer.details = true;
                 save(longer, folder, prefix + "details-long");
+                // Eighteen allergies, and more than the pager keeps.
+                screen::State many = longer;
+                many.patient.allergies.clear();
+                for (int i = 1; i <= 18; ++i)
+                    many.patient.allergies += std::string(i > 1 ? (fa ? "، " : ", ") : "") + (fa ? "دارو " : "Drug ") + std::to_string(i);
+                save(many, folder, prefix + "details-18");
+                for (int i = 19; i <= 40; ++i)
+                    many.patient.allergies += std::string(fa ? "، " : ", ") + (fa ? "داروی آزمایشی " : "Test drug ") + std::to_string(i);
+                save(many, folder, prefix + "details-40");
+                many.patient.allergies = fa ? "پنی‌سیلین، لاتکس" : "Penicillin, latex";
+                many.patient.allergiesCut = true;
+                save(many, folder, prefix + "details-cut");
+                // Nothing reported; a field unreadable; the server's update refused.
+                screen::State plain = longer;
+                plain.patient.allergies.clear();
+                plain.patient.bloodSugar.clear();
+                plain.patient.bloodSugarRisk = false;
+                save(plain, folder, prefix + "details-none");
+                plain.patient.problems = {"allergies"};
+                save(plain, folder, prefix + "details-unread");
+                plain.details = false;
+                save(plain, folder, prefix + "home-unread");
+                plain.patient.problems.clear();
+                plain.patientRefused = true;
+                save(plain, folder, prefix + "home-refused");
+                plain.details = true;
+                save(plain, folder, prefix + "details-refused");
                 patient.details = true;
                 save(patient, folder, prefix + "details-empty");
                 patient.patient.admitted = "1405/10/08";

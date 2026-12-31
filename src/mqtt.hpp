@@ -8,6 +8,8 @@
 // mqtt.host names another, so a pager that calls already finds it. The pager
 // publishes "online" (retained) on sippager/<extension>/status, and the
 // broker publishes "offline" for it when it goes away (its will).
+// What was wrong with the last patient (field names and the reason, never
+// a value) is retained on sippager/<extension>/error; a good one clears it.
 //
 // Paho MQTT C (libpaho-mqtt3as), as in the network audio panel. Its
 // callbacks run on the library's thread: onPatient and onState must hand
@@ -67,9 +69,10 @@ public:
         std::string uri, clientId, username, password, caFile;
         std::string topic;         // the patient
         std::string statusTopic;   // "online" / "offline"; empty: none
+        std::string errorTopic;    // what was wrong with the last patient; empty: none
         bool operator==(const Options& o) const {
             return uri == o.uri && clientId == o.clientId && username == o.username && password == o.password &&
-                   caFile == o.caFile && topic == o.topic && statusTopic == o.statusTopic;
+                   caFile == o.caFile && topic == o.topic && statusTopic == o.statusTopic && errorTopic == o.errorTopic;
         }
         bool operator!=(const Options& o) const { return !(*this == o); }
     };
@@ -92,6 +95,9 @@ public:
     // After a failed first connect: try again (a lost connection is tried
     // again by the library itself).
     void retry();
+    // Sends a message (QoS 1) when connected; an empty retained message
+    // clears the topic's retained one. False when not sent.
+    bool publish(const std::string& topic, const std::string& payload, bool retained);
     bool running() const { return handle_ != nullptr; }
     const Options& options() const { return options_; }
     State state() const { return state_.load(); }

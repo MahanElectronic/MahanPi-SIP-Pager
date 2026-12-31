@@ -182,6 +182,7 @@ void App::applyMqtt() {
     options.caFile = s.mqttCaFile;
     options.topic = mqtt::topic(s.mqttTopic, s.username, serial_);
     options.statusTopic = mqtt::topic(s.mqttStatusTopic, s.username, serial_);
+    options.errorTopic = mqtt::topic(s.mqttErrorTopic, s.username, serial_);
     std::string why;
     if (!s.mqttEnabled) why = "off in the settings";
     else if (host.empty()) why = "no broker (no SIP server and no mqtt.host)";
@@ -226,13 +227,33 @@ void App::patientMessage(const std::string& payload) {
     const bool discharge = payload.find_first_not_of(" \t\r\n") == std::string::npos;
     if (discharge) {
         if (::unlink(path.c_str()) == 0) std::cerr << "mqtt: patient discharged" << std::endl;
+        patientRefused_.clear();
+        reportPatient(true, {}, nullptr);
     } else {
+        // Refused only when it is not a patient at all; the last patient stays,
+        // with a warning on the screen until a good message or a discharge.
+        patient::Info info;
         try {
-            patient::parse(payload);
+            if (payload.size() > 16384) throw std::invalid_argument("longer than 16384 bytes");
+            info = patient::parse(payload);
         } catch (const std::exception& e) {
             std::cerr << "mqtt: patient message refused: " << e.what() << std::endl;
+            patientRefused_ = e.what();
+            reportPatient(false, e.what(), nullptr);
+            updateStatus(time(nullptr));
+            repaint();
             return;
         }
+        patientRefused_.clear();
+        if (!info.problems.empty() || !info.cut.empty()) {
+            std::string names;
+            for (const auto& n : info.problems) names += " " + n;
+            std::string cut;
+            for (const auto& n : info.cut) cut += " " + n;
+            std::cerr << "mqtt: patient accepted;" << (names.empty() ? "" : " not read:" + names)
+                      << (cut.empty() ? "" : " cut:" + cut) << std::endl;
+        }
+        reportPatient(true, {}, &info);
         std::ifstream in(path);
         std::stringstream current;
         if (in) current << in.rdbuf();
@@ -244,6 +265,25 @@ void App::patientMessage(const std::string& payload) {
     }
     readPatient();
     updateStatus(time(nullptr));
+}
+
+void App::reportPatient(bool accepted, const std::string& reason, const patient::Info* info) {
+    const std::string& topic = mqtt_.options().errorTopic;
+    if (topic.empty()) return;
+    std::string payload;   // empty: nothing wrong, the retained report is cleared
+    if (!accepted) {
+        payload = config::json{{"accepted", false}, {"reason", reason}, {"shown", patientFile_.info().any() ? "previous" : "none"},
+                               {"time", static_cast<long long>(time(nullptr))}}.dump();
+    } else if (info && (!info->problems.empty() || !info->cut.empty())) {
+        config::json report{{"accepted", true}, {"time", static_cast<long long>(time(nullptr))}};
+        if (!info->problems.empty()) {
+            report["not_read"] = info->problems;
+            report["reason"] = "wrong type; left out";
+        }
+        if (!info->cut.empty()) report["cut"] = info->cut;
+        payload = report.dump();
+    }
+    mqtt_.publish(topic, payload, true);
 }
 
 std::string App::mqttText() const {
@@ -619,6 +659,8 @@ screen::State App::state(time_t now) const {
     st.messageError = messageError_;
     st.flash = flash_;
     st.patient = patientFile_.info();
+    st.patientRefused = !patientRefused_.empty();
+    st.patientError = !patientFile_.error().empty();
     st.mqtt = mqttText();
     st.patientStale = mqttDownSince_ && now - mqttDownSince_ >= 120;
     st.details = details_;
@@ -658,7 +700,8 @@ void App::updateStatus(time_t now) {
         {"mqtt", {{"state", mqttWhy_.empty() ? mqttStates[static_cast<int>(mqtt_.state())] : "off"},
                   {"why", mqttWhy_}, {"error", mqtt_.error()}, {"broker", mqtt_.running() ? mqtt_.options().uri : std::string()},
                   {"topic", mqtt_.running() ? mqtt_.options().topic : std::string()}}},
-        {"patient", {{"entered", patientFile_.info().any()}, {"error", patientFile_.error()}, {"received", patientReceivedAt_}}},
+        {"patient", {{"entered", patientFile_.info().any()}, {"error", patientFile_.error()}, {"received", patientReceivedAt_},
+                     {"refused", patientRefused_}, {"not_read", patientFile_.info().problems}, {"cut", patientFile_.info().cut}}},
         {"keys", keys_.names()},
         {"notice", notice_},
         {"sound_devices", soundDevices_},

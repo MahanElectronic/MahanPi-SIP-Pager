@@ -238,6 +238,14 @@ static void patientFields(ui::Model& m, const patient::Info& p) {
     }
 }
 
+// What is wrong with the patient shown, if anything.
+static std::string patientWarning(const State& st) {
+    if (st.patientRefused) return st.patient.any() ? tr("Update refused: old patient information") : tr("Patient information refused");
+    if (st.patientError) return tr("Patient information refused");
+    if (!st.patient.problems.empty()) return tr("Patient information partly unreadable");
+    return {};
+}
+
 ui::Model build(const State& st) {
     ui::Model m;
     const config::Settings& s = st.settings;
@@ -413,14 +421,26 @@ ui::Model build(const State& st) {
         m.screen = ui::Model::Screen::Patient;
         m.title = tr("Patient details");
         patientFields(m, st.patient);
+        m.patientWarning = patientWarning(st);
+        if (!m.patientWarning.empty()) m.title = m.patientWarning;
         const patient::Info& p = st.patient;
         m.admittedLabel = tr("Admitted");
         m.admitted = texts::digits(p.admitted);
+        // Allergies and blood sugar: the risk; "No risk reported" only when the
+        // server sent a patient without one; "—" with no patient; "Could not
+        // be read" when the field was there but unreadable.
+        const bool entered = p.any();
         m.allergiesLabel = tr("Allergies");
-        m.allergies = p.allergies;
-        m.allergiesNone = tr("None known");
+        m.allergiesMore = tr("Continued: see the patient's record");
+        if (!entered) m.allergies = "—";
+        else if (p.problem("allergies")) { m.allergies = tr("Could not be read"); m.allergiesTone = 2; }
+        else if (!p.allergies.empty()) { m.allergies = p.allergies; m.allergiesTone = 1; m.allergiesCut = p.allergiesCut; }
+        else m.allergies = tr("No risk reported");
         m.sugarLabel = tr("Sugar");
-        m.sugar = !p.bloodSugarRisk ? std::string() : p.bloodSugar.empty() ? tr("At risk") : texts::digits(p.bloodSugar);
+        if (!entered) m.sugar = "—";
+        else if (p.problem("blood_sugar")) { m.sugar = tr("Could not be read"); m.sugarTone = 2; }
+        else if (p.bloodSugarRisk) { m.sugar = p.bloodSugar.empty() ? tr("At risk") : texts::digits(p.bloodSugar); m.sugarTone = 1; }
+        else m.sugar = tr("No risk reported");
         m.fallLabel = tr("Fall risk");
         switch (p.fallRisk) {
         case patient::FallRisk::High: m.fall = tr("High"); m.fallLevel = 3; break;
@@ -455,6 +475,7 @@ ui::Model build(const State& st) {
     else if (!configured) m.warning = tr("SIP is not set up: nurse calls cannot go out");
     else if (st.registration == sip::Registration::Failed || st.registration == sip::Registration::Off)
         m.warning = tr("SIP not registered: nurse calls cannot go out");
+    else if (!patientWarning(st).empty()) m.warning = patientWarning(st);
     else if (!st.notice.empty()) m.warning = std::string(tr("Settings file")) + ": " + st.notice;
     // The server cannot update the patient: what is shown may be old.
     if (st.patientStale && st.patient.any()) m.staleNote = tr("Patient information is not being updated");

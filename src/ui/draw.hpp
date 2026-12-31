@@ -103,8 +103,8 @@ struct Canvas {
     }
     // Wrapped text at the start edge, centred up and down, shrunk one pixel at
     // a time until it fits; at `smallest`, cut with "…" (never silently).
-    // Returns the pixel size used.
-    qreal fit(const QRectF& r, const QString& value, const QFont& font, const QColor& colour, qreal smallest = 10) const {
+    // Returns true when the text had to be cut.
+    bool fit(const QRectF& r, const QString& value, const QFont& font, const QColor& colour, qreal smallest = 10) const {
         QFont used(font);
         const int flags = Qt::AlignVCenter | Qt::AlignAbsolute | Qt::TextWordWrap | (rtl ? Qt::AlignRight : Qt::AlignLeft);
         const auto fits = [&](const QString& text) {
@@ -130,7 +130,17 @@ struct Canvas {
         p.setClipRect(r);
         p.drawText(r, flags, shown);
         p.restore();
-        return used.pixelSize();
+        return !ok;
+    }
+    // True when fit() would show all of the text (at `smallest` or larger).
+    static bool fits(const QRectF& r, const QString& value, QFont font, qreal smallest = 10) {
+        const int flags = Qt::AlignVCenter | Qt::AlignAbsolute | Qt::TextWordWrap | Qt::AlignLeft;
+        for (qreal size = font.pixelSize(); size >= smallest; size -= 1) {
+            font.setPixelSize(qRound(size));
+            const QRectF needed = QFontMetricsF(font).boundingRect(QRectF(r.x(), r.y(), r.width(), 10000), flags, value);
+            if (needed.height() <= r.height() + 0.5 && needed.width() <= r.width() + 0.5) return true;
+        }
+        return false;
     }
     // True when the text fits on one line of r's width.
     static bool oneLine(const QRectF& r, const QString& value, const QFont& font) {

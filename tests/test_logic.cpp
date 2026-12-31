@@ -485,13 +485,44 @@ void testPatient() {
         }
         return false;
     };
+    // Only a text that is not a JSON object is refused as a whole.
     CHECK(refuses("not json", "not json"));
     CHECK(refuses("[1,2]", "1,2"));
-    CHECK(refuses(R"({"name":42})", "42"));
-    CHECK(refuses(R"({"fall_risk":"extreme"})", "extreme"));
-    CHECK(refuses(R"({"blood_sugar":7.5})", "7.5"));
-    CHECK(refuses("{\"name\":\"Secret\\nName\"}", "Secret"));
-    CHECK(refuses(R"({"name":")" + std::string(200, 'x') + R"("})", "xxxx"));
+    // One bad field never throws the patient away (the test bench, 2026-12-31:
+    // a long allergy list made the pager show "no allergies").
+    const patient::Info wrongType = patient::parse(R"({"name":"A","allergies":{"x":1},"blood_sugar":[1],"fall_risk":"extreme"})");
+    CHECK_EQ(wrongType.name, std::string("A"));
+    CHECK(wrongType.allergies.empty() && !wrongType.allergiesNone && wrongType.problem("allergies"));
+    CHECK(!wrongType.bloodSugarRisk && !wrongType.bloodSugarNone && wrongType.problem("blood_sugar"));
+    CHECK(wrongType.problem("fall_risk") && wrongType.problems.size() == 3);
+    CHECK_EQ(patient::parse(R"({"room":214})").room, std::string("214"));        // numbers as text
+    CHECK_EQ(patient::parse("{\"name\":\"Two\\nLines\"}").name, std::string("Two Lines"));
+    // Eighteen allergies (350 bytes): all kept.
+    std::string eighteen;
+    for (int i = 0; i < 18; ++i) eighteen += std::string(i ? "، " : "") + "حساسیت" + std::to_string(i);
+    const patient::Info many = patient::parse(config::json{{"allergies", eighteen}}.dump());
+    CHECK_EQ(many.allergies, eighteen);
+    CHECK(!many.allergiesCut && many.cut.empty() && many.problems.empty());
+    // Longer than 1000 bytes: cut on a character boundary and marked.
+    std::string huge;
+    while (huge.size() < 1500) huge += "پنی‌سیلین، ";
+    const patient::Info cut = patient::parse(config::json{{"allergies", huge}}.dump());
+    CHECK(cut.allergiesCut && cut.allergies.size() <= 1000 && cut.allergies.size() > 990);
+    CHECK(config::json::parse(config::json{{"a", cut.allergies}}.dump()).is_object());   // still valid UTF-8
+    CHECK(cut.cut.size() == 1 && cut.cut[0] == "allergies");
+    CHECK(patient::parse(R"({"name":")" + std::string(200, 'x') + R"("})").cut.size() == 1);
+    // A list of allergies; none said in so many words.
+    CHECK_EQ(patient::parse(R"({"allergies":["latex","iodine"]})").allergies, std::string("latex, iodine"));
+    CHECK_EQ(patient::parse(R"({"allergies":["لاتکس","ید"]})").allergies, std::string("لاتکس، ید"));
+    for (const char* none : {R"({"allergies":false})", R"({"allergies":[]})", R"({"allergies":"None"})", R"({"allergies":"ندارد"})"}) {
+        const patient::Info n = patient::parse(none);
+        CHECK(n.allergies.empty() && n.allergiesNone && n.problems.empty());
+    }
+    CHECK(patient::parse(R"({"allergies":true})").problem("allergies"));       // true says nothing about what
+    CHECK(patient::parse(R"({"blood_sugar":false})").bloodSugarNone);
+    CHECK(patient::parse(R"({"blood_sugar":"no"})").bloodSugarNone);
+    CHECK(!patient::parse(R"({"blood_sugar":"no"})").bloodSugarRisk);
+    CHECK(patient::parse(R"({"fall_risk":"HIGH"})").fallRisk == patient::FallRisk::High);
 
     // File: read again only when it changes; missing or bad: no patient.
     char folder[] = "/tmp/sippager-patient-XXXXXX";
