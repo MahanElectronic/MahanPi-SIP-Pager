@@ -22,6 +22,19 @@ rebuilt for **Ubuntu 24.04** and the **6.12 kernel** on the Allwinner V3s
   The call keys (Call, CPR) have no hold action, so a long press never makes
   a wrong call; Done and CPR Done act on release, or at once when they cancel
   a call that is on.
+- **Door lamp.** The lamp over the room's door is on the IO board's J6:
+  T1 green (P1, PB2), T2 yellow (P2, PB5), T3 red (P3, PB3), lit when the
+  line is high. Each call has a colour and a pattern: by default CPR red,
+  blinking fast; WC yellow, blinking slowly; Call and Under Pillow red,
+  steady. Each colour shows the pattern of the highest call on that uses it,
+  so a WC call and a bed call light yellow and red together. The lamp needs
+  no network: a call lights it even when SIP is down. (The old program lit
+  PB3, the red lamp, during every call as an "amplifier relay"; that is
+  gone.)
+- **Night.** From 22:00 to 06:00 (local time) the backlight is 5 %, and only
+  a key makes it bright, for 30 s; a call or a page does not, so the patient
+  can sleep. While the clock is not set yet (no RTC time, no network) the
+  screen behaves as by day. By day it dims after 120 s with nothing going on.
 - **Pages.** An incoming SIP call from an allowed number (from the pager's own
   SIP server only, by default) is answered at once on the speaker (the
   amplifier is always on). Other callers are declined.
@@ -189,3 +202,9 @@ them all. Some that are only in the file:
   8883), `tls`, `ca_file`, `username`, `password`, `topic`, `status_topic`,
   `error_topic`
 - `audio.mixer_init`: amixer commands run at start (DAC 63, Mic1 capture on)
+- `lamp`: `enabled`, `chip` (`1c20800.pinctrl`), `green_line` (34),
+  `yellow_line` (37), `red_line` (35; -1: not wired), `active_low`, and for
+  each call (`call`, `pillow`, `wc`, `cpr`) `colour:pattern`: `red`,
+  `yellow` or `green` with `steady`, `slow` or `fast`, or `none`
+- `display.night_enabled`, `night_start` and `night_end` (`22:00`, `06:00`),
+  `night_brightness` (5), `night_wake_seconds` (30)

@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "backlight.hpp"
 #include "system.hpp"
 #include "texts.hpp"
 #include <QFontDatabase>
@@ -32,6 +33,7 @@ App::~App() {
     mqtt_.stop();                      // "offline"
     if (web_) web_->stop();
     phone_.stop();
+    lamp_.close();                     // dark
 }
 
 bool App::start() {
@@ -137,7 +139,8 @@ void App::applySettings(const config::Settings& next, bool first) {
     keyFilter_.configure(next.debounceMs, next.settleMs);
     menu_.updateSettings(next);
     applyAudio(next, first);
-    sys::setBacklight(dimmed_ ? next.dimBrightness : next.brightness);
+    updateBacklight(time(nullptr), true);
+    applyLamp(old, next, first);
     if (first || old.inputDevice != next.inputDevice || old.keys.size() != next.keys.size() ||
         old.menuKeys.size() != next.menuKeys.size() ||
         !std::equal(old.keys.begin(), old.keys.end(), next.keys.begin(), [](const auto& a, const auto& b) { return a.first == b.first; }))
@@ -335,16 +338,59 @@ void App::onRawKey(int code, bool pressed) {
     for (const keys::Steady& event : steady) onKey(event.code, event.pressed);
 }
 
+// Something happened: bright again by day (not at night: backlight.hpp).
 void App::wake(time_t now) {
     lastActivity_ = now;
-    if (dimmed_) {
-        dimmed_ = false;
-        sys::setBacklight(settings_.brightness);
+    updateBacklight(now);
+}
+
+void App::updateBacklight(time_t now, bool force) {
+    const int level = backlight::level(settings_, backlight::localClock(now), now, lastActivity_, lastKey_);
+    if (!force && level == backlightShown_) return;
+    sys::setBacklight(level);
+    backlightShown_ = level;
+}
+
+// ------------------------------------------------------------------ the door lamp
+
+void App::applyLamp(const config::Settings& old, const config::Settings& next, bool first) {
+    if (first || old.lampEnabled != next.lampEnabled || old.lampChip != next.lampChip ||
+        old.lampGreenLine != next.lampGreenLine || old.lampYellowLine != next.lampYellowLine ||
+        old.lampRedLine != next.lampRedLine || old.lampActiveLow != next.lampActiveLow) {
+        lamp_.close();
+        lampSet_ = false;
+        lampLogged_.clear();
+        if (next.lampEnabled &&
+            !lamp_.open(next.lampChip, {next.lampGreenLine, next.lampYellowLine, next.lampRedLine}, next.lampActiveLow, "sippager-lamp"))
+            std::cerr << "door lamp: " << lamp_.error() << std::endl;
+    }
+    updateLamp();
+}
+
+// Called on every tick (a quarter second) and when a call is raised or cleared.
+void App::updateLamp() {
+    bool on[config::kAlertCount];
+    for (int i = 0; i < config::kAlertCount; ++i) on[i] = board_.on(static_cast<Alert>(i));
+    const door_lamp::Plan plan = door_lamp::plan(on, settings_.lampLooks);
+    if (plan != lampPlan_) { lampPlan_ = plan; lampSince_ = ticks_; }     // a new call lights at once
+    const door_lamp::Lights lights = door_lamp::lights(plan, ticks_ - lampSince_);
+    if (!lamp_.isOpen() || (lampSet_ && lights == lampShown_)) return;
+    if (lamp_.set({lights.green, lights.yellow, lights.red})) {
+        lampShown_ = lights;
+        lampSet_ = true;
+    } else if (lamp_.error() != lampLogged_) {
+        lampLogged_ = lamp_.error();
+        std::cerr << "door lamp: " << lampLogged_ << std::endl;
     }
 }
 
 void App::onKey(int code, bool pressed) {
     const time_t now = time(nullptr);
+    // A key the pager does not know does nothing, not even brighten the
+    // screen: KEY_UNKNOWN (240) is the device tree's guard voltages, where
+    // the IO board's opto inputs put the key line (board-SIPPager-6.12.dts).
+    if (!settings_.keys.count(code) && !settings_.menuKeys.count(code)) return;
+    lastKey_ = now;
     wake(now);
     const auto found = settings_.keys.find(code);
     const config::KeyAction action = found == settings_.keys.end() ? config::KeyAction() : found->second;
@@ -437,7 +483,7 @@ void App::menuKey(T type) {
     const auto live = [&](menu::Item item, int value) {
         if (item == menu::Item::Speaker) sys::mixer(settings_.mixerCard, {"sset", settings_.playbackControl, std::to_string(value) + "%"});
         else if (item == menu::Item::Mic) sys::mixer(settings_.mixerCard, {"sset", settings_.captureControl, std::to_string(value) + "%"});
-        else if (item == menu::Item::Brightness) sys::setBacklight(value);
+        else if (item == menu::Item::Brightness) { sys::setBacklight(value); backlightShown_ = value; }
     };
     switch (effect.kind) {
     case K::Preview: live(effect.item, effect.value); break;
@@ -479,6 +525,7 @@ void App::raise(Alert alert, time_t now) {
     details_ = false;
     wake(now);
     if (!board_.raise(alert, now)) std::cerr << "call " << config::alertCode(alert) << " is switched off" << std::endl;
+    updateLamp();
     iterate();
     updateStatus(now);
     repaint();
@@ -488,6 +535,7 @@ void App::clear(const std::vector<Alert>& alerts, time_t now) {
     std::vector<Alert> wereOn;
     for (Alert alert : alerts) if (board_.on(alert)) wereOn.push_back(alert);
     if (!board_.clear(alerts, now)) return;
+    updateLamp();
     for (Alert alert : wereOn) {
         // A call placed for it gets its own entry when it ends.
         if (calling_ && callingAlert_ == alert) continue;
@@ -598,15 +646,12 @@ void App::tick() {
         mqtt_.retry();
     }
     if (ticks_ % 20 == 0) network_ = sys::network();
-    // The backlight dims when nothing happens; a call keeps it bright.
+    // By day the backlight dims when nothing happens and a call keeps it
+    // bright; at night only a key does (backlight.hpp).
     const bool busy = board_.any() || phone_.pageActive() || phone_.outgoingActive() || menu_.isOpen() || details_;
     if (busy) lastActivity_ = now;
-    if (!dimmed_ && settings_.dimAfterSeconds > 0 && now - lastActivity_ >= settings_.dimAfterSeconds) {
-        dimmed_ = true;
-        sys::setBacklight(settings_.dimBrightness);
-    } else if (dimmed_ && busy) {
-        wake(now);
-    }
+    updateBacklight(now);
+    updateLamp();
     if (ticks_ % 4 == 0) updateStatus(now);
     if (watchdogUsec_ > 0 && ticks_ % 4 == 0) sys::notify("WATCHDOG=1");
     if (changed) repaint();
@@ -683,6 +728,10 @@ void App::updateStatus(time_t now) {
                   {"topic", mqtt_.running() ? mqtt_.options().topic : std::string()}}},
         {"patient", {{"entered", patientFile_.info().any()}, {"error", patientFile_.error()}, {"received", patientReceivedAt_},
                      {"refused", patientRefused_}, {"not_read", patientFile_.info().problems}, {"cut", patientFile_.info().cut}}},
+        {"lamp", {{"enabled", settings_.lampEnabled}, {"open", lamp_.isOpen()}, {"error", lamp_.error()},
+                  {"green", lampShown_.green}, {"yellow", lampShown_.yellow}, {"red", lampShown_.red}}},
+        {"backlight", {{"percent", backlightShown_}, {"night", backlight::night(settings_, backlight::localClock(now))},
+                       {"clock_set", backlight::localClock(now).known}}},
         {"keys", keys_.names()},
         {"notice", notice_},
         {"sound_devices", soundDevices_},

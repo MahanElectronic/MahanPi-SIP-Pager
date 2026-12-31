@@ -3,7 +3,9 @@
 //   make test
 #include "auth.hpp"
 #include "call_log.hpp"
+#include "backlight.hpp"
 #include "config.hpp"
+#include "door_lamp.hpp"
 #include "jalali.hpp"
 #include "key_filter.hpp"
 #include "menu.hpp"
@@ -591,6 +593,122 @@ void testMqtt() {
     CHECK(refused);
 }
 
+void testDoorLamp() {
+    using config::LampColor;
+    using config::LampPattern;
+    const config::Settings s = config::defaults();
+    // The defaults: the IO board's J6 T1 green (PB2), T2 yellow (PB5), T3 red (PB3).
+    CHECK(s.lampEnabled);
+    CHECK_EQ(s.lampGreenLine, 34); CHECK_EQ(s.lampYellowLine, 37); CHECK_EQ(s.lampRedLine, 35);
+    CHECK(!s.lampActiveLow);
+    CHECK_EQ(config::lampLookText(s.lampLooks[static_cast<int>(Alert::Cpr)]), std::string("red:fast"));
+    CHECK_EQ(config::lampLookText(s.lampLooks[static_cast<int>(Alert::Wc)]), std::string("yellow:slow"));
+    CHECK_EQ(config::lampLookText(s.lampLooks[static_cast<int>(Alert::Call)]), std::string("red:steady"));
+
+    const auto lightsFor = [&](std::initializer_list<Alert> alerts, long quarter, const config::Settings& settings) {
+        bool on[config::kAlertCount] = {};
+        for (Alert a : alerts) on[static_cast<int>(a)] = true;
+        return door_lamp::lights(door_lamp::plan(on, settings.lampLooks), quarter);
+    };
+    // Nothing on: dark.
+    door_lamp::Lights l = lightsFor({}, 0, s);
+    CHECK(!l.green && !l.yellow && !l.red);
+    // A bed call: red, steady.
+    for (long q : {0L, 1L, 5L}) { l = lightsFor({Alert::Call}, q, s); CHECK(l.red && !l.yellow && !l.green); }
+    // CPR: red, fast (a quarter second on, a quarter off), lit at once.
+    CHECK(lightsFor({Alert::Cpr}, 0, s).red);
+    CHECK(!lightsFor({Alert::Cpr}, 1, s).red);
+    CHECK(lightsFor({Alert::Cpr}, 2, s).red);
+    // CPR wins red over a bed call.
+    CHECK(!lightsFor({Alert::Cpr, Alert::Call}, 1, s).red);
+    // WC: yellow, slow (1 s on, 1 s off).
+    CHECK(lightsFor({Alert::Wc}, 0, s).yellow);
+    CHECK(lightsFor({Alert::Wc}, 3, s).yellow);
+    CHECK(!lightsFor({Alert::Wc}, 4, s).yellow);
+    CHECK(lightsFor({Alert::Wc}, 8, s).yellow);
+    // WC and a bed call: both shown.
+    l = lightsFor({Alert::Wc, Alert::Call}, 4, s);
+    CHECK(l.red && !l.yellow);
+    // The plan changes when a call is raised (the app restarts the pattern then).
+    bool on1[config::kAlertCount] = {}, on2[config::kAlertCount] = {};
+    on1[static_cast<int>(Alert::Call)] = true;
+    on2[static_cast<int>(Alert::Call)] = true; on2[static_cast<int>(Alert::Pillow)] = true;
+    CHECK(door_lamp::plan(on1, s.lampLooks) == door_lamp::plan(on2, s.lampLooks));     // same look: no restart
+    on2[static_cast<int>(Alert::Cpr)] = true;
+    CHECK(door_lamp::plan(on1, s.lampLooks) != door_lamp::plan(on2, s.lampLooks));
+
+    // Settings: looks and lines from the file, and their errors.
+    config::Settings t = config::fromJson(config::json::parse(
+        R"({"lamp": {"call": "green", "wc": "none", "cpr": "yellow:slow", "red_line": -1, "active_low": true}})"));
+    CHECK_EQ(config::lampLookText(t.lampLooks[static_cast<int>(Alert::Call)]), std::string("green:steady"));
+    CHECK_EQ(config::lampLookText(t.lampLooks[static_cast<int>(Alert::Wc)]), std::string("none"));
+    CHECK_EQ(t.lampRedLine, -1);
+    CHECK(t.lampActiveLow);
+    CHECK(!lightsFor({Alert::Wc}, 0, t).yellow);
+    CHECK(lightsFor({Alert::Call}, 0, t).green);
+    const auto refused = [](const char* text) {
+        try { config::fromJson(config::json::parse(text)); return false; }
+        catch (const std::invalid_argument&) { return true; }
+    };
+    CHECK(refused(R"({"lamp": {"cpr": "blue:fast"}})"));
+    CHECK(refused(R"({"lamp": {"cpr": "red:blink"}})"));
+    CHECK(refused(R"({"lamp": {"green_line": 35}})"));                 // red's line
+    CHECK(!refused(R"({"lamp": {"green_line": -1, "yellow_line": -1}})"));
+    // Round trip through the file.
+    const config::Settings back = config::fromJson(config::toJson(t, true));
+    CHECK_EQ(config::lampLookText(back.lampLooks[static_cast<int>(Alert::Cpr)]), std::string("yellow:slow"));
+    CHECK_EQ(back.lampRedLine, -1);
+}
+
+void testBacklight() {
+    config::Settings s = config::defaults();
+    CHECK(s.nightEnabled);
+    CHECK_EQ(s.nightStart, std::string("22:00")); CHECK_EQ(s.nightEnd, std::string("06:00"));
+    CHECK_EQ(config::clockMinutes("22:00"), 22 * 60);
+    CHECK_EQ(config::clockMinutes("06:05"), 6 * 60 + 5);
+    CHECK_EQ(config::clockMinutes("24:00"), -1);
+    CHECK_EQ(config::clockMinutes("6:00"), -1);
+    // The span passes midnight.
+    CHECK(backlight::inSpan(22 * 60, 22 * 60, 6 * 60));
+    CHECK(backlight::inSpan(3 * 60, 22 * 60, 6 * 60));
+    CHECK(!backlight::inSpan(6 * 60, 22 * 60, 6 * 60));
+    CHECK(!backlight::inSpan(21 * 60 + 59, 22 * 60, 6 * 60));
+    CHECK(backlight::inSpan(13 * 60, 13 * 60, 14 * 60));
+    CHECK(!backlight::inSpan(13 * 60, 13 * 60, 13 * 60));
+
+    const time_t now = 1'000'000;
+    backlight::Clock day{true, 10 * 60}, night{true, 23 * 60}, unset{false, 23 * 60};
+    // Day: bright, dim after 120 s with nothing going on.
+    CHECK_EQ(backlight::level(s, day, now, now - 10, 0), s.brightness);
+    CHECK_EQ(backlight::level(s, day, now, now - 200, 0), s.dimBrightness);
+    // Night: low, even with a call or a page going on (lastActivity now)...
+    CHECK_EQ(backlight::level(s, night, now, now, 0), s.nightBrightness);
+    CHECK_EQ(backlight::level(s, night, now, now, now - 31), s.nightBrightness);
+    // ...bright for 30 s after a key.
+    CHECK_EQ(backlight::level(s, night, now, now, now), s.brightness);
+    CHECK_EQ(backlight::level(s, night, now, now, now - 29), s.brightness);
+    // The clock is not set yet: day.
+    CHECK_EQ(backlight::level(s, unset, now, now, 0), s.brightness);
+    // Night switched off.
+    s.nightEnabled = false;
+    CHECK_EQ(backlight::level(s, night, now, now, 0), s.brightness);
+    // Settings from the file.
+    const config::Settings t = config::fromJson(config::json::parse(
+        R"({"display": {"night_start": "23:30", "night_end": "05:00", "night_brightness": 0, "night_wake_seconds": 60}})"));
+    CHECK_EQ(t.nightStart, std::string("23:30"));
+    CHECK_EQ(t.nightBrightness, 0);
+    CHECK_EQ(t.nightWakeSeconds, 60);
+    const auto refused = [](const char* text) {
+        try { config::fromJson(config::json::parse(text)); return false; }
+        catch (const std::invalid_argument&) { return true; }
+    };
+    CHECK(refused(R"({"display": {"night_start": "10 pm"}})"));
+    CHECK(refused(R"({"display": {"night_wake_seconds": 1}})"));
+    const config::Settings back = config::fromJson(config::toJson(t, true));
+    CHECK_EQ(back.nightEnd, std::string("05:00"));
+    CHECK_EQ(back.nightWakeSeconds, 60);
+}
+
 int main() {
     testJalali();
     testMqtt();
@@ -602,6 +720,8 @@ int main() {
     testAuth();
     testLog();
     testKeyFilter();
+    testDoorLamp();
+    testBacklight();
     std::cout << checks - failures << "/" << checks << " checks passed" << std::endl;
     return failures ? 1 : 0;
 }

@@ -35,6 +35,19 @@ struct KeyAction {
 KeyAction parseKeyAction(const std::string& text);   // throws std::invalid_argument
 std::string keyActionText(const KeyAction& action);
 
+// The door lamp: one colour and pattern for each call (lamp section).
+enum class LampColor { None, Green, Yellow, Red };
+enum class LampPattern { Steady, Slow, Fast };
+struct LampLook {
+    LampColor color = LampColor::None;
+    LampPattern pattern = LampPattern::Steady;
+};
+// "red:fast", "yellow:slow", "green:steady", "none".
+LampLook parseLampLook(const std::string& text);    // throws std::invalid_argument
+std::string lampLookText(const LampLook& look);
+// "22:00" -> minutes after midnight; -1 when it is not such a time.
+int clockMinutes(const std::string& text);
+
 struct AlertSettings {
     bool enabled = true;
     std::string extension;              // empty: Pillow uses Call's; others: not set up
@@ -100,9 +113,31 @@ struct Settings {
     int brightness = 80;                // percent
     int dimAfterSeconds = 120;          // 0: never
     int dimBrightness = 20;
+    // Night (the user, 2026-12-31): from nightStart to nightEnd (local time)
+    // the backlight is nightBrightness, and only a key makes it bright, for
+    // nightWakeSeconds; calls and pages do not. Not used while the clock is
+    // not set (before 2025): the screen stays as by day.
+    bool nightEnabled = true;
+    std::string nightStart = "22:00", nightEnd = "06:00";
+    int nightBrightness = 5;
+    int nightWakeSeconds = 30;
     // The keys under the screen, left to right: the screen shows above each
     // what it does now. Empty: key names and their jobs in the footer instead.
     std::vector<int> softKeys = {115, 114, 353, 352};
+    // The door lamp on the IO board's J6 (the user, 2026-12-31): T1 green
+    // (P1, PB2 = line 34), T2 yellow (P2, PB5 = 37), T3 red (P3, PB3 = 35),
+    // lit when the line is high. -1: that colour is not wired. Each colour
+    // shows the pattern of the highest call on that uses it.
+    bool lampEnabled = true;
+    std::string lampChip = "1c20800.pinctrl";
+    int lampGreenLine = 34, lampYellowLine = 37, lampRedLine = 35;
+    bool lampActiveLow = false;
+    LampLook lampLooks[kAlertCount] = {
+        {LampColor::Red, LampPattern::Steady},      // call
+        {LampColor::Red, LampPattern::Steady},      // pillow
+        {LampColor::Yellow, LampPattern::Slow},     // wc
+        {LampColor::Red, LampPattern::Fast},        // cpr
+    };
     // input
     std::string inputDevice;            // empty: every device with keys
     int debounceMs = 50;                // a key counts once down this long

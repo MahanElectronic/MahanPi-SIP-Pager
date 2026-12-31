@@ -82,6 +82,39 @@ bool hostText(const std::string& value) {
 }
 }
 
+LampLook parseLampLook(const std::string& text) {
+    LampLook look;
+    if (text == "none") return look;
+    const auto colon = text.find(':');
+    const std::string color = text.substr(0, colon);
+    const std::string pattern = colon == std::string::npos ? std::string("steady") : text.substr(colon + 1);
+    if (color == "green") look.color = LampColor::Green;
+    else if (color == "yellow") look.color = LampColor::Yellow;
+    else if (color == "red") look.color = LampColor::Red;
+    else throw std::invalid_argument("the colour is green, yellow, red or none");
+    if (pattern == "steady") look.pattern = LampPattern::Steady;
+    else if (pattern == "slow") look.pattern = LampPattern::Slow;
+    else if (pattern == "fast") look.pattern = LampPattern::Fast;
+    else throw std::invalid_argument("the pattern is steady, slow or fast");
+    return look;
+}
+
+std::string lampLookText(const LampLook& look) {
+    static const char* const colors[] = {"none", "green", "yellow", "red"};
+    static const char* const patterns[] = {"steady", "slow", "fast"};
+    if (look.color == LampColor::None) return "none";
+    return std::string(colors[static_cast<int>(look.color)]) + ":" + patterns[static_cast<int>(look.pattern)];
+}
+
+int clockMinutes(const std::string& text) {
+    if (text.size() != 5 || text[2] != ':') return -1;
+    for (int i : {0, 1, 3, 4}) if (text[i] < '0' || text[i] > '9') return -1;
+    const int hours = (text[0] - '0') * 10 + (text[1] - '0');
+    const int minutes = (text[3] - '0') * 10 + (text[4] - '0');
+    if (hours > 23 || minutes > 59) return -1;
+    return hours * 60 + minutes;
+}
+
 const char* alertCode(Alert alert) { return kAlertCodes[static_cast<int>(alert)]; }
 bool alertFromCode(const std::string& code, Alert& out) {
     for (int i = 0; i < kAlertCount; ++i)
@@ -308,6 +341,13 @@ Settings fromJson(const json& document) {
     readInt(display, "display", "brightness", s.brightness, 5, 100);
     readInt(display, "display", "dim_after_seconds", s.dimAfterSeconds, 0, 86400);
     readInt(display, "display", "dim_brightness", s.dimBrightness, 0, 100);
+    readBool(display, "display", "night_enabled", s.nightEnabled);
+    readString(display, "display", "night_start", s.nightStart, 5);
+    readString(display, "display", "night_end", s.nightEnd, 5);
+    if (clockMinutes(s.nightStart) < 0) bad("display.night_start", "must be a time such as 22:00");
+    if (clockMinutes(s.nightEnd) < 0) bad("display.night_end", "must be a time such as 06:00");
+    readInt(display, "display", "night_brightness", s.nightBrightness, 0, 100);
+    readInt(display, "display", "night_wake_seconds", s.nightWakeSeconds, 5, 600);
     if (display.contains("soft_keys")) {
         const json& list = display["soft_keys"];
         if (!list.is_array() || list.size() > 6) throw std::invalid_argument("display.soft_keys: a list of up to 6 key codes");
@@ -334,6 +374,23 @@ Settings fromJson(const json& document) {
         if (t->find_first_of("#+") != std::string::npos) bad("mqtt.topic", "must not have # or +");
     if (s.mqttTopic.empty()) bad("mqtt.topic", "must not be empty");
 
+
+    const json& lamp = section(document, "lamp");
+    readBool(lamp, "lamp", "enabled", s.lampEnabled);
+    readString(lamp, "lamp", "chip", s.lampChip, 64);
+    readInt(lamp, "lamp", "green_line", s.lampGreenLine, -1, 1023);
+    readInt(lamp, "lamp", "yellow_line", s.lampYellowLine, -1, 1023);
+    readInt(lamp, "lamp", "red_line", s.lampRedLine, -1, 1023);
+    if ((s.lampGreenLine >= 0 && (s.lampGreenLine == s.lampYellowLine || s.lampGreenLine == s.lampRedLine)) ||
+        (s.lampYellowLine >= 0 && s.lampYellowLine == s.lampRedLine))
+        bad("lamp", "two colours on the same line");
+    readBool(lamp, "lamp", "active_low", s.lampActiveLow);
+    for (int i = 0; i < kAlertCount; ++i) {
+        std::string text = lampLookText(s.lampLooks[i]);
+        readString(lamp, "lamp", kAlertCodes[i], text, 16);
+        try { s.lampLooks[i] = parseLampLook(text); }
+        catch (const std::invalid_argument& e) { bad(std::string("lamp.") + kAlertCodes[i], e.what()); }
+    }
 
     const json& input = section(document, "input");
     readString(input, "input", "device", s.inputDevice, 128);
@@ -375,6 +432,9 @@ json toJson(const Settings& s, bool withSecrets) {
         {"topic", s.mqttTopic}, {"status_topic", s.mqttStatusTopic}, {"error_topic", s.mqttErrorTopic},
     };
     if (!withSecrets) mqtt["has_password"] = !s.mqttPassword.empty();
+    json lamp = {{"enabled", s.lampEnabled}, {"chip", s.lampChip}, {"green_line", s.lampGreenLine},
+                 {"yellow_line", s.lampYellowLine}, {"red_line", s.lampRedLine}, {"active_low", s.lampActiveLow}};
+    for (int i = 0; i < kAlertCount; ++i) lamp[kAlertCodes[i]] = lampLookText(s.lampLooks[i]);
     json web = {{"port", s.webPort}};
     if (withSecrets) { web["password_hash"] = s.webPasswordHash; web["password_salt"] = s.webPasswordSalt; }
     return {
@@ -390,7 +450,10 @@ json toJson(const Settings& s, bool withSecrets) {
                    {"capture_control", s.captureControl}, {"speaker_volume", s.speakerVolume},
                    {"mic_volume", s.micVolume}, {"mixer_init", s.mixerInit}}},
         {"display", {{"theme", s.theme}, {"brightness", s.brightness},
-                     {"dim_after_seconds", s.dimAfterSeconds}, {"dim_brightness", s.dimBrightness}, {"soft_keys", s.softKeys}}},
+                     {"dim_after_seconds", s.dimAfterSeconds}, {"dim_brightness", s.dimBrightness}, {"soft_keys", s.softKeys},
+                     {"night_enabled", s.nightEnabled}, {"night_start", s.nightStart}, {"night_end", s.nightEnd},
+                     {"night_brightness", s.nightBrightness}, {"night_wake_seconds", s.nightWakeSeconds}}},
+        {"lamp", lamp},
         {"input", {{"device", s.inputDevice}, {"debounce_ms", s.debounceMs}, {"settle_ms", s.settleMs}}},
         {"web", web},
     };

@@ -22,6 +22,9 @@ const ALERTS = [
   ['call', 'تماس پرستار'], ['pillow', 'زیر بالشی'], ['wc', 'سرویس بهداشتی'], ['cpr', 'کد احیا'],
 ];
 const ALERT_NAME = Object.fromEntries(ALERTS);
+const LAMP_LOOKS = [['none', 'خاموش'],
+  ...[['red', 'قرمز'], ['yellow', 'زرد'], ['green', 'سبز']].flatMap(([c, n]) =>
+    [['steady', 'ثابت'], ['slow', 'چشمک آرام'], ['fast', 'چشمک تند']].map(([p, t]) => [c + ':' + p, n + '، ' + t]))];
 const KEY_NAMES = {
   115: 'Call (تماس پرستار)', 114: 'CPR (کد احیا)', 353: 'Done (انجام شد)', 352: 'CPR Done (پایان احیا)',
   1: 'WC (سرویس بهداشتی)', 28: 'Under Pillow (زیر بالشی)', 103: 'WC cancel (لغو سرویس)',
@@ -152,6 +155,9 @@ async function loadStatus() {
   facts($('netFacts'), [['رابط', s.network.interface], ['نشانی', s.network.address], ['ماسک', s.network.netmask], ['دروازه', s.network.gateway], ['MAC', s.network.mac]]);
   facts($('deviceFacts'), [
     ['روشن از', duration(s.uptime)], ['کرنل', s.kernel], ['سریال', s.serial],
+    ['چراغ سردر', !s.lamp ? '—' : !s.lamp.enabled ? 'در تنظیمات خاموش است' : !s.lamp.open ? 'باز نشد: ' + s.lamp.error
+      : [['green', 'سبز'], ['yellow', 'زرد'], ['red', 'قرمز']].filter(([k]) => s.lamp[k]).map(([, n]) => n).join('، ') || 'خاموش'],
+    ['صفحه', s.backlight ? fa(s.backlight.percent) + '٪' + (s.backlight.night ? '، حالت شب' : '') + (s.backlight.clock_set ? '' : '، ساعت تنظیم نشده') : '—'],
     ['کلیدها', (s.keys || []).join('، ') || 'دستگاه کلیدی پیدا نشد'],
     ['کارت صدا', (s.sound_devices || []).join('، ')],
   ]);
@@ -268,6 +274,16 @@ const FORMS = {
         field('alerts.redial_seconds', 'فاصلهٔ تماس دوباره (ثانیه)', 'number', { min: 5, max: 600 }),
         field('alerts.ring_timeout_seconds', 'بیشترین زمان زنگ (ثانیه)', 'number', { min: 10, max: 300 }),
       ]),
+      fieldset('چراغ سردر', [
+        el('p', { class: 'muted small wide', text: 'برد IO: T1 سبز (PB2، خط ۳۴)، T2 زرد (PB5، خط ۳۷)، T3 قرمز (PB3، خط ۳۵). هر رنگ الگوی بالاترین تماس روشنی را نشان می‌دهد که آن رنگ را دارد. چراغ بی شبکه هم کار می‌کند.' }),
+        field('lamp.enabled', 'چراغ سردر روشن', 'check', { wide: true }),
+        ...ALERTS.map(([code, name]) => field('lamp.' + code, name, 'select', { options: LAMP_LOOKS })),
+        field('lamp.green_line', 'خط سبز (‎-1: وصل نیست)', 'number', { min: -1, max: 1023 }),
+        field('lamp.yellow_line', 'خط زرد', 'number', { min: -1, max: 1023 }),
+        field('lamp.red_line', 'خط قرمز', 'number', { min: -1, max: 1023 }),
+        field('lamp.chip', 'تراشهٔ GPIO', 'text'),
+        field('lamp.active_low', 'فعال با صفر', 'check'),
+      ]),
       actions(),
     ];
   },
@@ -330,6 +346,14 @@ const FORMS = {
         field('display.brightness', 'روشنایی', 'range', { min: 10, unit: '٪' }),
         field('display.dim_brightness', 'روشنایی در حالت کم‌نور', 'range', { min: 0, unit: '٪' }),
         field('display.dim_after_seconds', 'کم‌نور پس از (ثانیه، ۰ = هرگز)', 'number', { min: 0, max: 3600 }),
+      ]),
+      fieldset('شب', [
+        el('p', { class: 'muted small wide', text: 'در این ساعت‌ها صفحه کم‌نور است و فقط با فشردن کلید مدتی پرنور می‌شود؛ تماس و پیج آن را روشن نمی‌کنند. تا ساعت دستگاه تنظیم نشده، مانند روز است.' }),
+        field('display.night_enabled', 'حالت شب', 'check', { wide: true }),
+        field('display.night_start', 'آغاز (۲۴ ساعته، مانند 22:00)', 'text'),
+        field('display.night_end', 'پایان (مانند 06:00)', 'text'),
+        field('display.night_brightness', 'روشنایی شب', 'range', { min: 0, unit: '٪' }),
+        field('display.night_wake_seconds', 'پرنور پس از کلید (ثانیه)', 'number', { min: 5, max: 600 }),
       ]),
       actions(),
     ];

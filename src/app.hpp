@@ -2,9 +2,12 @@
 // The SIP Pager: one process on the board's Qt event loop.
 //   keys (evdev) -> nurse calls (nurse_call.hpp) -> SIP calls (sip_phone.hpp)
 //   pages (incoming SIP calls) -> the speaker (the amplifier is always on)
+//   nurse calls -> the door lamp (door_lamp.hpp, GPIO lines)
 //   the screen (480 x 272, linuxfb), the menu, the web panel (its own thread)
 #include "call_log.hpp"
 #include "config.hpp"
+#include "door_lamp.hpp"
+#include "gpio_out.hpp"
 #include "key_filter.hpp"
 #include "keys.hpp"
 #include "menu.hpp"
@@ -75,6 +78,9 @@ private:
     screen::State state(time_t now) const;
     void updateStatus(time_t now);
     void wake(time_t now);
+    void updateBacklight(time_t now, bool force = false);
+    void applyLamp(const config::Settings& old, const config::Settings& next, bool first);
+    void updateLamp();
     void repaint() { window_.update(); }
 
     Paths paths_;
@@ -117,7 +123,15 @@ private:
     time_t detailsUntil_ = 0;
     time_t lastActivity_ = 0;
     time_t menuActivity_ = 0;
-    bool dimmed_ = false;
+    time_t lastKey_ = 0;               // a key: the only thing that brightens the screen at night
+    int backlightShown_ = -1;          // percent; -1: not set yet
+    // The door lamp: the colours' patterns, since which tick, what is lit.
+    GpioOut lamp_;
+    door_lamp::Plan lampPlan_;
+    long lampSince_ = 0;
+    door_lamp::Lights lampShown_;
+    bool lampSet_ = false;
+    std::string lampLogged_;
     bool flash_ = false;
     int ticks_ = 0;
     std::string message_, messageBody_;

@@ -12,12 +12,14 @@
  *
  * No relay: the amplifier (SSM2211) is always on: R79 (20K) holds its
  * Shutdown pin low and R62 (to +5 V) is not fitted (the board's schematic;
- * the user, 2026-12-31). PB3, the old relay line, is P3 now.
+ * the user, 2026-12-31). PB3, the old relay line, is P3 now: the door lamp's red.
  *
  * The IO board (pager board J1 = MahanPi J10, J2 = J8; the user's schematics
  * of 2026-12-31). No nodes here yet; the pins stay GPIO, gpiochip0 line =
  * bank * 32 + pin:
- *   P1 PB2 (34), P2 PB5 (37), P3 PB3 (35): J6 T1-T3, open collector outputs
+ *   P1 PB2 (34), P2 PB5 (37), P3 PB3 (35): J6 T1-T3, open collector outputs;
+ *     in today's rooms the door lamp: T1 green, T2 yellow, T3 red (the user,
+ *     2026-12-31). The pager holds these three lines (lamp section).
  *   P4 PG1 (193, SD1_CMD): J6 T4. P1-P4 are spare multipurpose relays
  *     (access control, console or reading light, a solenoid valve...).
  *   RGB: red PG4 (196, SD1_D2), green PG5 (197, SD1_D3), blue PG2 (194,
