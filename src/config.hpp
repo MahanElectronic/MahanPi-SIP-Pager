@@ -79,6 +79,17 @@ struct Settings {
     std::map<int, KeyAction::Type> menuKeys;
     // audio
     std::string playbackDevice, captureDevice;          // Linphone's sound card; empty: the board's codec
+    // MQTT: the patient from the nurse call server (mqtt.hpp). The broker is
+    // the SIP server's host unless mqttHost names another; port 0 is 1883, or
+    // 8883 with TLS. {extension} and {serial} are put into the topics.
+    bool mqttEnabled = true;
+    std::string mqttHost;
+    int mqttPort = 0;
+    bool mqttTls = false;
+    std::string mqttCaFile;                             // empty: the system's certificates
+    std::string mqttUsername, mqttPassword;             // the password is a secret, like the SIP one
+    std::string mqttTopic = "sippager/{extension}/patient";
+    std::string mqttStatusTopic = "sippager/{extension}/status";
     std::string mixerCard = "hw:0";                     // amixer, ALSA mixer and the key tones (plughw)
     std::string playbackControl = "Headphone", captureControl = "Mic1 Boost";
     int speakerVolume = 80, micVolume = 60;

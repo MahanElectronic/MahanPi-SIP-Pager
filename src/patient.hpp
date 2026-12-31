@@ -9,11 +9,15 @@
 //     "room": "214", "bed": "3",
 //     "name": "...", "doctor": "...",
 //     "admitted": "1405/10/08",
-//     "allergies": "...", "fall_risk": "high", "diet": "...", "note": "..."
+//     "allergies": "...", "blood_sugar": "...",
+//     "fall_risk": "high", "diet": "...", "note": "..."
 //   }
 //
 // Every field is text and may be left out; fall_risk is "", "low", "medium"
-// or "high". Fields the pager does not know are ignored (for the API later).
+// or "high"; blood_sugar is a text (the risk: "diabetic, insulin") or true.
+// An allergy or a blood sugar risk is shown on the home screen. Fields the
+// pager does not know are ignored. The nurse call server sends the same JSON
+// by MQTT (mqtt.hpp); the pager keeps the last one in this file.
 #include "json.hpp"
 #include <fstream>
 #include <sstream>
@@ -26,14 +30,17 @@ namespace patient {
 enum class FallRisk { None, Low, Medium, High };
 
 struct Info {
-    std::string room, bed, name, doctor, admitted, allergies, diet, note;
+    std::string room, bed, name, doctor, admitted, allergies, bloodSugar, diet, note;
+    bool bloodSugarRisk = false;        // bloodSugar not empty, or true
     FallRisk fallRisk = FallRisk::None;
     bool any() const {
         return !(room.empty() && bed.empty() && name.empty() && doctor.empty() && admitted.empty() && allergies.empty() &&
-                 diet.empty() && note.empty()) || fallRisk != FallRisk::None;
+                 diet.empty() && note.empty()) || bloodSugarRisk || fallRisk != FallRisk::None;
     }
     // Anything for the details page, past what the home screen shows.
-    bool details() const { return !admitted.empty() || !allergies.empty() || !diet.empty() || !note.empty() || fallRisk != FallRisk::None; }
+    bool details() const {
+        return !admitted.empty() || !allergies.empty() || bloodSugarRisk || !diet.empty() || !note.empty() || fallRisk != FallRisk::None;
+    }
 };
 
 // Parses the file's text. Throws std::invalid_argument naming the field (never
@@ -64,6 +71,10 @@ inline Info parse(const std::string& text) {
     read("admitted", info.admitted, 32);
     read("allergies", info.allergies, 160);
     read("diet", info.diet, 96);
+    const auto sugar = document.find("blood_sugar");
+    if (sugar != document.end() && sugar->is_boolean()) info.bloodSugarRisk = sugar->get<bool>();
+    else read("blood_sugar", info.bloodSugar, 96);
+    if (!info.bloodSugar.empty()) info.bloodSugarRisk = true;
     read("note", info.note, 160);
     std::string risk;
     read("fall_risk", risk, 16);

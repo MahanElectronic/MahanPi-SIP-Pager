@@ -322,6 +322,20 @@ Settings fromJson(const json& document) {
         }
     }
 
+    const json& mqtt = section(document, "mqtt");
+    readBool(mqtt, "mqtt", "enabled", s.mqttEnabled);
+    readString(mqtt, "mqtt", "host", s.mqttHost, 128);
+    readInt(mqtt, "mqtt", "port", s.mqttPort, 0, 65535);
+    readBool(mqtt, "mqtt", "tls", s.mqttTls);
+    readString(mqtt, "mqtt", "ca_file", s.mqttCaFile, 256);
+    readString(mqtt, "mqtt", "username", s.mqttUsername, 128);
+    readString(mqtt, "mqtt", "password", s.mqttPassword, 128);
+    readString(mqtt, "mqtt", "topic", s.mqttTopic, 128);
+    readString(mqtt, "mqtt", "status_topic", s.mqttStatusTopic, 128);
+    for (const std::string* t : {&s.mqttTopic, &s.mqttStatusTopic})
+        if (t->find_first_of("#+") != std::string::npos) bad("mqtt.topic", "must not have # or +");
+    if (s.mqttTopic.empty()) bad("mqtt.topic", "must not be empty");
+
     const json& relay = section(document, "relay");
     readBool(relay, "relay", "enabled", s.relayEnabled);
     readString(relay, "relay", "chip", s.relayChip, 64);
@@ -363,12 +377,19 @@ json toJson(const Settings& s, bool withSecrets) {
         {"echo_cancellation", s.echoCancellation}, {"codecs", s.codecs},
     };
     if (!withSecrets) sip["has_password"] = !s.password.empty();
+    json mqtt = {
+        {"enabled", s.mqttEnabled}, {"host", s.mqttHost}, {"port", s.mqttPort}, {"tls", s.mqttTls},
+        {"ca_file", s.mqttCaFile}, {"username", s.mqttUsername}, {"password", withSecrets ? s.mqttPassword : std::string()},
+        {"topic", s.mqttTopic}, {"status_topic", s.mqttStatusTopic},
+    };
+    if (!withSecrets) mqtt["has_password"] = !s.mqttPassword.empty();
     json web = {{"port", s.webPort}};
     if (withSecrets) { web["password_hash"] = s.webPasswordHash; web["password_salt"] = s.webPasswordSalt; }
     return {
         {"version", 1},
         {"device", {{"name", s.deviceName}, {"language", s.language}}},
         {"sip", sip},
+        {"mqtt", mqtt},
         {"alerts", alerts},
         {"keys", keys},
         {"menu", {{"open_key", s.menuOpenKey}, {"hold_seconds", s.menuHoldSeconds}, {"details_key", s.detailsKey}, {"keys", menuKeys}}},
@@ -395,8 +416,9 @@ Settings merged(const Settings& current, const json& document) {
         if (name == "keys") { full["keys"] = value; continue; }   // the whole table
         if (name == "menu" && value.contains("keys")) full["menu"]["keys"] = json::object();
         for (const auto& [field, fieldValue] : value.items()) {
-            if (name == "sip" && field == "has_password") continue;
-            if (name == "sip" && field == "password" && fieldValue.is_string() && fieldValue.get<std::string>().empty())
+            if ((name == "sip" || name == "mqtt") && field == "has_password") continue;
+            if ((name == "sip" || name == "mqtt") && field == "password" && fieldValue.is_string() &&
+                fieldValue.get<std::string>().empty())
                 continue;                                       // empty: keep the current password
             if (!full[name].contains(field)) bad(name + "." + field, "is not a setting");
             full[name][field] = fieldValue;

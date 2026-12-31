@@ -168,6 +168,7 @@ std::vector<ui::InfoRow> infoRows(const State& st, menu::Item item) {
         rows.push_back({tr("Address"), st.network.address.empty() ? tr("No network") : st.network.address, true, "network"});
         rows.push_back({tr("Gateway"), st.network.gateway, true, "globe"});
         rows.push_back({tr("MAC"), st.network.mac, true, "ethernet"});
+        if (!st.mqtt.empty()) rows.push_back({"MQTT", st.mqtt, false, "satellite"});
         rows.push_back({tr("Web panel"), st.network.address.empty() ? "-" : "http://" + st.network.address +
                         (s.webPort == 80 ? "" : ":" + std::to_string(s.webPort)), true, "globe"});
         rows.push_back({tr("First web password"), st.passwordChanged ? tr("Changed on the web panel") : st.firstPassword,
@@ -226,6 +227,15 @@ static void patientFields(ui::Model& m, const patient::Info& p) {
     m.bed = texts::digits(p.bed);
     m.doctorLabel = tr("Doctor");
     m.doctor = p.doctor;
+    // An allergy or a blood sugar risk: badges anyone sees at a glance.
+    if (!p.allergies.empty()) {
+        m.allergyShort = tr("Allergy");
+        m.allergyBadge = m.allergyShort + ": " + p.allergies;
+    }
+    if (p.bloodSugarRisk) {
+        m.sugarShort = tr("Sugar risk");
+        m.sugarBadge = p.bloodSugar.empty() ? m.sugarShort : m.sugarShort + ": " + texts::digits(p.bloodSugar);
+    }
 }
 
 ui::Model build(const State& st) {
@@ -409,6 +419,8 @@ ui::Model build(const State& st) {
         m.allergiesLabel = tr("Allergies");
         m.allergies = p.allergies;
         m.allergiesNone = tr("None known");
+        m.sugarLabel = tr("Sugar");
+        m.sugar = !p.bloodSugarRisk ? std::string() : p.bloodSugar.empty() ? tr("At risk") : texts::digits(p.bloodSugar);
         m.fallLabel = tr("Fall risk");
         switch (p.fallRisk) {
         case patient::FallRisk::High: m.fall = tr("High"); m.fallLevel = 3; break;

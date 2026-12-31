@@ -8,6 +8,7 @@
 #include "key_filter.hpp"
 #include "keys.hpp"
 #include "menu.hpp"
+#include "mqtt.hpp"
 #include "patient.hpp"
 #include "nurse_call.hpp"
 #include "relay.hpp"
@@ -59,6 +60,10 @@ private:
     void menuKey(config::KeyAction::Type type);
     bool clearsActive(const config::KeyAction& action) const;
     void readPatient();
+    void applyMqtt();
+    void mqttStateChanged();
+    void patientMessage(const std::string& payload);
+    std::string mqttText() const;
     void raise(config::Alert alert, time_t now);
     void clear(const std::vector<config::Alert>& alerts, time_t now);
     void onPhone(sip::Phone::Event event, const std::string& text);
@@ -98,6 +103,13 @@ private:
     int holdCode_ = -1;
     bool holdFired_ = false;
     patient::File patientFile_;
+    // The patient from the nurse call server.
+    mqtt::Client mqtt_;
+    time_t mqttRetryAt_ = 0;
+    int mqttBackoff_ = 5;
+    mqtt::Client::State mqttShown_ = mqtt::Client::State::Off;
+    std::string mqttWhy_;              // why it is off (no broker, no extension)
+    time_t patientReceivedAt_ = 0;
     bool details_ = false;
     time_t detailsUntil_ = 0;
     time_t lastActivity_ = 0;

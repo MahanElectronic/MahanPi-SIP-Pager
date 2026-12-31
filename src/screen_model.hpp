@@ -37,6 +37,7 @@ struct State {
     bool flash = false;                 // CPR blinks
     patient::Info patient;              // patient.json (empty: none entered)
     bool details = false;               // the patient's details page is open
+    std::string mqtt;                   // the nurse call server's MQTT: Connected ...
 };
 
 // The name of a key of the old device tree ("Done", "CPR Done", ...), in the

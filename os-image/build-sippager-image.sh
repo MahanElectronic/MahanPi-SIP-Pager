@@ -55,8 +55,9 @@ if [ -d "$here/os-image/overlay" ]; then cp -a "$here/os-image/overlay/." "$stag
 # mixer, and gpiod to test the relay by hand. linphone-common holds the SIP
 # address grammars (/usr/share/belr/grammars): without it linphone aborts at
 # the first call ("Unable to load Identity Address grammar", test bench
-# 2026-12-31); liblinphone11t64 does not pull it in.
-packages="alsa-utils liblinphone11t64 linphone-common libevent-2.1-7t64 libssl3t64 libts0t64 libdrm2 libfontconfig1 libfreetype6 gpiod"
+# 2026-12-31); liblinphone11t64 does not pull it in. libpaho-mqtt1.3: the
+# patient from the nurse call server (as in the network audio panel).
+packages="alsa-utils liblinphone11t64 linphone-common libpaho-mqtt1.3 libevent-2.1-7t64 libssl3t64 libts0t64 libdrm2 libfontconfig1 libfreetype6 gpiod"
 
 mkdir -p "$(dirname "$OUT")"
 sudo "$IOT/os-image/build-image.sh" --boot "$BOOT" --modules "$MODULES" --overlay "$stage" \

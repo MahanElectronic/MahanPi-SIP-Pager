@@ -31,6 +31,7 @@ screen::State sample(time_t now) {
     st.settings.alerts[0].extension = "100";
     st.settings.alerts[2].extension = "120";
     st.settings.alerts[3].extension = "199";
+    st.mqtt = texts::tr("Connected");
     st.patient.room = "214";
     st.patient.bed = "3";
     st.now = now;
@@ -92,16 +93,28 @@ int main(int argc, char** argv) {
                 patient.patient.name = fa ? "زهرا محمدی" : "Zahra Mohammadi";
                 patient.patient.doctor = fa ? "دکتر رضا کریمی" : "Dr Reza Karimi";
                 save(patient, folder, prefix + "home");
+                screen::State risk = patient;
+                risk.patient.allergies = fa ? "پنی‌سیلین، لاتکس" : "Penicillin, latex";
+                save(risk, folder, prefix + "home-allergy");
+                risk.patient.bloodSugar = fa ? "دیابتی، انسولین" : "Diabetic, insulin";
+                risk.patient.bloodSugarRisk = true;
+                save(risk, folder, prefix + "home-allergy-sugar");
+                risk.patient.allergies.clear();
+                save(risk, folder, prefix + "home-sugar");
                 patient.details = true;
                 save(patient, folder, prefix + "details-empty");
                 patient.patient.admitted = "1405/10/08";
                 patient.patient.allergies = fa ? "پنی‌سیلین، لاتکس" : "Penicillin, latex";
                 patient.patient.fallRisk = patient::FallRisk::High;
+                patient.patient.bloodSugar = fa ? "دیابتی، انسولین" : "Diabetic, insulin";
+                patient.patient.bloodSugarRisk = true;
                 patient.patient.diet = fa ? "کم‌نمک، دیابتی" : "Low salt, diabetic";
                 patient.patient.note = fa ? "بیمار ساختگی، فقط برای آزمایش" : "A made-up patient, for testing only";
                 save(patient, folder, prefix + "details");
                 patient.patient.fallRisk = patient::FallRisk::Medium;
                 patient.patient.allergies.clear();
+                patient.patient.bloodSugar.clear();
+                patient.patient.bloodSugarRisk = false;
                 save(patient, folder, prefix + "details-medium");
             }
             save(st, folder, prefix + "home-empty");

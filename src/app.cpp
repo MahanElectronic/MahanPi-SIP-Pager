@@ -7,8 +7,11 @@
 #include <QSocketNotifier>
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <iostream>
 #include <set>
+#include <sstream>
+#include <unistd.h>
 
 using config::Alert;
 using T = config::KeyAction::Type;
@@ -26,6 +29,7 @@ App::App(Paths paths, std::string version)
 App::~App() {
     iterateTimer_.stop();
     tickTimer_.stop();
+    mqtt_.stop();                      // "offline"
     if (web_) web_->stop();
     phone_.stop();
     relay_.close();
@@ -153,8 +157,103 @@ void App::applySettings(const config::Settings& next, bool first) {
         if (!phone_.apply(next)) std::cerr << "SIP: " << phone_.error() << std::endl;
     }
     soundDevices_ = phone_.soundDevices();
+    applyMqtt();
     if (!first && old.webPort != next.webPort) std::cerr << "web panel: the new port is used after a restart" << std::endl;
     repaint();
+}
+
+// ------------------------------------------------------------------ MQTT
+
+void App::applyMqtt() {
+    if (!mqtt_.onPatient) {
+        // Paho's thread: over to the Qt thread.
+        mqtt_.onPatient = [this](const std::string& payload) {
+            QMetaObject::invokeMethod(this, [this, payload] { patientMessage(payload); }, Qt::QueuedConnection);
+        };
+        mqtt_.onState = [this] { QMetaObject::invokeMethod(this, [this] { mqttStateChanged(); }, Qt::QueuedConnection); };
+    }
+    const config::Settings& s = settings_;
+    const std::string host = mqtt::brokerHost(s.mqttHost, s.server);
+    mqtt::Client::Options options;
+    options.uri = mqtt::uri(host, s.mqttPort, s.mqttTls);
+    options.clientId = "sippager-" + (serial_.empty() ? hostname_ : serial_);
+    options.username = s.mqttUsername;
+    options.password = s.mqttPassword;
+    options.caFile = s.mqttCaFile;
+    options.topic = mqtt::topic(s.mqttTopic, s.username, serial_);
+    options.statusTopic = mqtt::topic(s.mqttStatusTopic, s.username, serial_);
+    std::string why;
+    if (!s.mqttEnabled) why = "off in the settings";
+    else if (host.empty()) why = "no broker (no SIP server and no mqtt.host)";
+    else if (options.topic.empty()) why = "no extension for the topic yet";
+    if (!why.empty()) {
+        if (mqtt_.running()) mqtt_.stop();
+        if (why != mqttWhy_) std::cerr << "mqtt: " << why << std::endl;
+        mqttWhy_ = why;
+        return;
+    }
+    mqttWhy_.clear();
+    if (mqtt_.running() && mqtt_.options() == options) return;
+    std::cerr << "mqtt: " << options.uri << " topic " << options.topic << std::endl;
+    mqttBackoff_ = 5;
+    mqtt_.start(options);
+}
+
+void App::mqttStateChanged() {
+    const mqtt::Client::State state = mqtt_.state();
+    using S = mqtt::Client::State;
+    if (state == S::Failed) {
+        mqttRetryAt_ = time(nullptr) + mqttBackoff_;
+        std::cerr << "mqtt: " << mqtt_.error() << "; again in " << mqttBackoff_ << " s" << std::endl;
+        mqttBackoff_ = std::min(mqttBackoff_ * 2, 60);
+    } else if (state == S::Connected && mqttShown_ != S::Connected) {
+        mqttBackoff_ = 5;
+        std::cerr << "mqtt: connected" << std::endl;
+    } else if (state == S::Connecting && mqttShown_ == S::Connected) {
+        std::cerr << "mqtt: " << mqtt_.error() << std::endl;
+    }
+    mqttShown_ = state;
+    updateStatus(time(nullptr));
+}
+
+// A patient from the server: checked, kept in patient.json (only when it
+// differs: the retained message comes again at every reconnect), then shown.
+// An empty message discharges the patient. Nothing of it goes to the log.
+void App::patientMessage(const std::string& payload) {
+    const std::string& path = patientFile_.path();
+    if (path.empty()) return;
+    patientReceivedAt_ = time(nullptr);
+    const bool discharge = payload.find_first_not_of(" \t\r\n") == std::string::npos;
+    if (discharge) {
+        if (::unlink(path.c_str()) == 0) std::cerr << "mqtt: patient discharged" << std::endl;
+    } else {
+        try {
+            patient::parse(payload);
+        } catch (const std::exception& e) {
+            std::cerr << "mqtt: patient message refused: " << e.what() << std::endl;
+            return;
+        }
+        std::ifstream in(path);
+        std::stringstream current;
+        if (in) current << in.rdbuf();
+        if (!in || current.str() != payload) {
+            std::string error;
+            if (config::writeFileAtomically(path, payload, 0600, error)) std::cerr << "mqtt: new patient information saved" << std::endl;
+            else std::cerr << "mqtt: cannot save " << path << ": " << error << std::endl;
+        }
+    }
+    readPatient();
+    updateStatus(time(nullptr));
+}
+
+std::string App::mqttText() const {
+    if (!mqttWhy_.empty()) return texts::tr("Off");
+    switch (mqtt_.state()) {
+    case mqtt::Client::State::Connected: return texts::tr("Connected");
+    case mqtt::Client::State::Connecting: return texts::tr("Connecting");
+    case mqtt::Client::State::Failed: return texts::tr("Not connected");
+    default: return texts::tr("Off");
+    }
 }
 
 void App::reloadSettings() {
@@ -468,6 +567,10 @@ void App::tick() {
     // The details close by themselves, and when a call or a page starts.
     if (details_ && (now >= detailsUntil_ || board_.any() || phone_.pageActive())) { details_ = false; changed = true; }
     if (ticks_ % 8 == 0) readPatient();
+    if (mqtt_.state() == mqtt::Client::State::Failed && mqttRetryAt_ && now >= mqttRetryAt_) {
+        mqttRetryAt_ = 0;
+        mqtt_.retry();
+    }
     if (ticks_ % 20 == 0) network_ = sys::network();
     // The backlight dims when nothing happens; a call keeps it bright.
     const bool busy = board_.any() || phone_.pageActive() || phone_.outgoingActive() || menu_.isOpen() || details_;
@@ -512,6 +615,7 @@ screen::State App::state(time_t now) const {
     st.messageError = messageError_;
     st.flash = flash_;
     st.patient = patientFile_.info();
+    st.mqtt = mqttText();
     st.details = details_;
     return st;
 }
@@ -528,6 +632,7 @@ void App::updateStatus(time_t now) {
         alerts.push_back(one);
     }
     static const char* const registrations[] = {"off", "progress", "ok", "failed"};
+    static const char* const mqttStates[] = {"off", "connecting", "connected", "failed"};
     json status = {
         {"device", settings_.deviceName},
         {"version", version_},
@@ -545,6 +650,10 @@ void App::updateStatus(time_t now) {
         {"today", {{"calls", log_.today(now, "call") + log_.today(now, "pillow") + log_.today(now, "wc") + log_.today(now, "cpr")},
                    {"pages", log_.today(now, "page")}, {"declined", log_.today(now, "declined")}}},
         {"relay", {{"open", relay_.isOpen()}, {"on", relay_.on()}, {"error", relay_.error()}}},
+        {"mqtt", {{"state", mqttWhy_.empty() ? mqttStates[static_cast<int>(mqtt_.state())] : "off"},
+                  {"why", mqttWhy_}, {"error", mqtt_.error()}, {"broker", mqtt_.running() ? mqtt_.options().uri : std::string()},
+                  {"topic", mqtt_.running() ? mqtt_.options().topic : std::string()}}},
+        {"patient", {{"entered", patientFile_.info().any()}, {"error", patientFile_.error()}, {"received", patientReceivedAt_}}},
         {"keys", keys_.names()},
         {"notice", notice_},
         {"sound_devices", soundDevices_},

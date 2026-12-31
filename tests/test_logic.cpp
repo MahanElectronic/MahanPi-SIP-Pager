@@ -7,6 +7,7 @@
 #include "jalali.hpp"
 #include "key_filter.hpp"
 #include "menu.hpp"
+#include "mqtt.hpp"
 #include "nurse_call.hpp"
 #include "patient.hpp"
 #include "sip_phone.hpp"
@@ -470,6 +471,14 @@ void testPatient() {
     CHECK(patient::parse(R"({"fall_risk":"low"})").fallRisk == patient::FallRisk::Low);
     CHECK(patient::parse(R"({"fall_risk":""})").fallRisk == patient::FallRisk::None);
     CHECK(!patient::parse(R"({"name":"A","room":"1"})").details());
+    // blood_sugar: a text or true; either is a risk shown on the home screen.
+    CHECK(!p.bloodSugarRisk);
+    const patient::Info sugarText = patient::parse(R"({"blood_sugar":"diabetic, insulin"})");
+    CHECK(sugarText.bloodSugarRisk && sugarText.bloodSugar == "diabetic, insulin" && sugarText.details());
+    const patient::Info sugarTrue = patient::parse(R"({"blood_sugar":true})");
+    CHECK(sugarTrue.bloodSugarRisk && sugarTrue.bloodSugar.empty() && sugarTrue.any());
+    CHECK(!patient::parse(R"({"blood_sugar":false})").bloodSugarRisk);
+    CHECK(!patient::parse(R"({"blood_sugar":""})").bloodSugarRisk);
     const auto refuses = [](const std::string& text, const std::string& secret) {
         try { patient::parse(text); } catch (const std::invalid_argument& e) {
             return std::string(e.what()).find(secret) == std::string::npos;   // the value never shows
@@ -480,6 +489,7 @@ void testPatient() {
     CHECK(refuses("[1,2]", "1,2"));
     CHECK(refuses(R"({"name":42})", "42"));
     CHECK(refuses(R"({"fall_risk":"extreme"})", "extreme"));
+    CHECK(refuses(R"({"blood_sugar":7.5})", "7.5"));
     CHECK(refuses("{\"name\":\"Secret\\nName\"}", "Secret"));
     CHECK(refuses(R"({"name":")" + std::string(200, 'x') + R"("})", "xxxx"));
 
@@ -510,8 +520,48 @@ void testPatient() {
 }
 }
 
+void testMqtt() {
+    // The broker: mqtt.host, or the SIP server's host.
+    CHECK_EQ(mqtt::brokerHost("broker.local", "192.168.1.10"), std::string("broker.local"));
+    CHECK_EQ(mqtt::brokerHost("", "192.168.1.10"), std::string("192.168.1.10"));
+    CHECK_EQ(mqtt::brokerHost("", "192.168.1.10:5060"), std::string("192.168.1.10"));
+    CHECK_EQ(mqtt::brokerHost("", "sip:pbx.local:5080;transport=udp"), std::string("pbx.local"));
+    CHECK_EQ(mqtt::brokerHost("", "sips:312@pbx.local"), std::string("pbx.local"));
+    CHECK_EQ(mqtt::brokerHost("", "[fd00::1]:5060"), std::string("fd00::1"));
+    CHECK_EQ(mqtt::brokerHost("", "fd00::1"), std::string("fd00::1"));
+    CHECK_EQ(mqtt::brokerHost("", ""), std::string());
+    // Topics: {extension} and {serial}; empty when one is needed and unknown.
+    CHECK_EQ(mqtt::topic("sippager/{extension}/patient", "312", "abc"), std::string("sippager/312/patient"));
+    CHECK_EQ(mqtt::topic("ward/{serial}/{extension}", "312", "abc"), std::string("ward/abc/312"));
+    CHECK_EQ(mqtt::topic("sippager/{extension}/patient", "", "abc"), std::string());
+    CHECK_EQ(mqtt::topic("fixed/topic", "", ""), std::string("fixed/topic"));
+    CHECK_EQ(mqtt::uri("10.0.0.5", 0, false), std::string("tcp://10.0.0.5:1883"));
+    CHECK_EQ(mqtt::uri("broker", 0, true), std::string("ssl://broker:8883"));
+    CHECK_EQ(mqtt::uri("fd00::1", 1884, false), std::string("tcp://[fd00::1]:1884"));
+    CHECK_EQ(mqtt::uri("", 0, false), std::string());
+    // Settings: on by default; the password is a secret like the SIP one.
+    config::Settings s = config::defaults();
+    CHECK(s.mqttEnabled);
+    CHECK_EQ(s.mqttTopic, std::string("sippager/{extension}/patient"));
+    s.mqttPassword = "hidden";
+    const config::json shown = config::toJson(s, false);
+    CHECK(shown["mqtt"]["password"].get<std::string>().empty());
+    CHECK(shown["mqtt"]["has_password"].get<bool>());
+    CHECK_EQ(config::fromJson(config::toJson(s, true)).mqttPassword, std::string("hidden"));
+    // The web panel sends an empty password: the current one stays.
+    const config::Settings kept = config::merged(s, config::json{{"mqtt", {{"password", ""}, {"has_password", true}, {"host", "b.local"}}}});
+    CHECK_EQ(kept.mqttPassword, std::string("hidden"));
+    CHECK_EQ(kept.mqttHost, std::string("b.local"));
+    config::json wildcard = config::toJson(s, true);
+    wildcard["mqtt"]["topic"] = "sippager/+/patient";
+    bool refused = false;
+    try { config::fromJson(wildcard); } catch (const std::exception&) { refused = true; }
+    CHECK(refused);
+}
+
 int main() {
     testJalali();
+    testMqtt();
     testPatient();
     testSettings();
     testNurseCall();

@@ -14,7 +14,7 @@
 VERSION ?= 2.0.0
 CROSS ?=
 PKG_CONFIG ?= pkg-config
-SOURCES = src/app.cpp src/auth.cpp src/call_log.cpp src/config.cpp src/keys.cpp src/main.cpp src/plugins.cpp \
+SOURCES = src/app.cpp src/auth.cpp src/call_log.cpp src/config.cpp src/keys.cpp src/main.cpp src/mqtt.cpp src/plugins.cpp \
           src/relay.cpp src/screen_model.cpp src/sip_phone.cpp src/sip_rules.cpp src/system.cpp src/texts.cpp \
           src/web_server.cpp src/ui/views.cpp
 WARNINGS = -Wall -Wextra -Wno-deprecated-declarations
@@ -52,7 +52,7 @@ endif
 
 OTHER_INCLUDES = $(shell $(PKG) --cflags linphone libevent openssl)
 # liblinphone.pc of Ubuntu 24.04 lists its dependencies but not itself.
-OTHER_LIBS = -llinphone $(shell $(PKG) --libs linphone libevent openssl) -lbctoolbox
+OTHER_LIBS = -llinphone $(shell $(PKG) --libs linphone libevent openssl) -lbctoolbox -lpaho-mqtt3as
 INCLUDES = -Isrc $(QT_INCLUDES) $(OTHER_INCLUDES)
 OBJECTS = $(SOURCES:src/%.cpp=$(OUT)/%.o)
 

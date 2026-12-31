@@ -74,15 +74,46 @@ void paintHome(Canvas& c, const Model& m) {
     base(c, m, "phone");
     const auto value = [&](const std::string& text) { return text.empty() ? QStringLiteral("—") : qs(text); };
 
-    // The patient, at the start edge: name (and a note), room and bed, doctor.
+    // The patient, at the start edge: name, room and bed, doctor. An allergy
+    // (red) or a blood sugar risk (amber) is a filled badge under the name.
+    const bool allergy = !m.allergyBadge.empty(), sugar = !m.sugarBadge.empty();
     const QRectF patient = c.at(12, 50, 240, 84);
-    card(c, patient);
-    icon(c.p, QStringLiteral("person"), c.at(24, 58, 22, 22), color::iconIdle(), c.rtl);
-    c.text(c.at(54, 58, 186, 22), qs(m.patientLabel), sized(c.fonts.regular, 12), color::dim());
-    if (m.patientName.empty()) {
-        c.text(c.at(24, 84, 216, 32), qs(m.patientMissing), sized(c.fonts.regular, 16), color::faint());
+    if (!allergy && !sugar) {
+        card(c, patient);
+        icon(c.p, QStringLiteral("person"), c.at(24, 58, 22, 22), color::iconIdle(), c.rtl);
+        c.text(c.at(54, 58, 186, 22), qs(m.patientLabel), sized(c.fonts.regular, 12), color::dim());
+        if (m.patientName.empty())
+            c.text(c.at(24, 84, 216, 32), qs(m.patientMissing), sized(c.fonts.regular, 16), color::faint());
+        else
+            c.text(c.at(24, 84, 216, 36), qs(m.patientName), sized(c.fonts.bold, 21), color::title());
     } else {
-        c.text(c.at(24, 84, 216, 36), qs(m.patientName), sized(c.fonts.bold, 21), color::title());
+        card(c, patient, allergy ? color::error() : color::warning());
+        icon(c.p, QStringLiteral("person"), c.at(22, 57, 20, 20), color::iconIdle(), c.rtl);
+        c.text(c.at(48, 52, 196, 30), m.patientName.empty() ? qs(m.patientMissing) : qs(m.patientName),
+               sized(c.fonts.bold, 18), m.patientName.empty() ? color::faint() : color::title());
+        const auto badge = [&](qreal x, qreal width, const char* iconName, const std::string& text, const QColor& fill,
+                               const QColor& ink) {
+            const QRectF r = c.at(x, 88, width, 38);
+            c.p.save();
+            c.p.setRenderHint(QPainter::Antialiasing);
+            c.p.setPen(Qt::NoPen);
+            c.p.setBrush(fill);
+            c.p.drawRoundedRect(r, radius(8), radius(8));
+            c.p.restore();
+            icon(c.p, QString::fromLatin1(iconName), c.at(x + 7, 97, 20, 20), ink, c.rtl);
+            c.text(c.at(x + 31, 88, width - 37, 38), qs(text), sized(c.fonts.bold, 14), ink, Canvas::Align::Start, Qt::ElideRight);
+        };
+        // A deep red (white text reads well on it) and the theme's amber (dark text).
+        const QColor red(206, 38, 38), amber = color::warning();
+        const QColor onRed(255, 255, 255), onAmber(24, 18, 6);
+        if (allergy && sugar) {
+            badge(20, 108, "warning", m.allergyShort, red, onRed);
+            badge(136, 108, "drop", m.sugarShort, amber, onAmber);
+        } else if (allergy) {
+            badge(20, 224, "warning", m.allergyBadge, red, onRed);
+        } else {
+            badge(20, 224, "drop", m.sugarBadge, amber, onAmber);
+        }
     }
     const auto small = [&](qreal x, qreal width, const char* iconName, const std::string& label, const std::string& text) {
         card(c, c.at(x, 140, width, 44));
@@ -144,18 +175,24 @@ void paintPatient(Canvas& c, const Model& m) {
         card(c, c.at(x, y, width, height), border);
         icon(c.p, QString::fromLatin1(iconName), c.at(x + 10, y + (height - 20) / 2, 20, 20),
              border.isValid() ? tone : color::iconIdle(), c.rtl);
-        c.text(c.at(x + 36, y, 84, height), qs(label), sized(c.fonts.regular, 12), color::dim());
-        c.text(c.at(x + 118, y, width - 126, height), text, sized(c.fonts.bold, 14), tone, Canvas::Align::Start, Qt::ElideRight);
+        const qreal labelWidth = width > 300 ? 84 : 58;      // half-width rows keep more room for the value
+        c.text(c.at(x + 36, y, labelWidth, height), qs(label), sized(c.fonts.regular, 12), color::dim());
+        c.text(c.at(x + 36 + labelWidth - 2, y, width - labelWidth - 42, height), text, sized(c.fonts.bold, 14), tone,
+               Canvas::Align::Start, Qt::ElideRight);
     };
     // Allergies stand out in red; none known is dim.
     const bool allergic = !m.allergies.empty();
     row(12, 102, 456, 38, "warning", m.allergiesLabel, allergic ? qs(m.allergies) : qs(m.allergiesNone),
         allergic ? color::error() : color::dim(), allergic ? color::error() : QColor());
-    // Fall risk in its colour, and the diet.
+    // Blood sugar (amber when at risk) and fall risk in its colour.
+    const bool sugarRisk = !m.sugar.empty();
+    row(12, 144, 224, 38, "drop", m.sugarLabel, sugarRisk ? qs(m.sugar) : qs(m.allergiesNone),
+        sugarRisk ? color::warning() : color::dim(), sugarRisk ? color::warning() : QColor());
     const QColor fallTone = m.fallLevel == 3 ? color::error() : m.fallLevel == 2 ? color::warning() : m.fallLevel == 1 ? color::success() : color::dim();
-    row(12, 144, 224, 38, "person", m.fallLabel, value(m.fall), fallTone, m.fallLevel >= 2 ? fallTone : QColor());
-    row(244, 144, 224, 38, "drop", m.dietLabel, value(m.diet), color::text(), QColor());
-    row(12, 186, 456, 42, "info", m.noteLabel, value(m.note), color::text(), QColor());
+    row(244, 144, 224, 38, "person", m.fallLabel, value(m.fall), fallTone, m.fallLevel >= 2 ? fallTone : QColor());
+    // The diet and a note.
+    row(12, 186, 224, 42, "list", m.dietLabel, value(m.diet), color::text(), QColor());
+    row(244, 186, 224, 42, "info", m.noteLabel, value(m.note), color::text(), QColor());
     finish(c, m);
 }
 

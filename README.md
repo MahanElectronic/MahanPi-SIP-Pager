@@ -21,13 +21,16 @@ rebuilt for **Ubuntu 24.04** and the **6.12 kernel** on the Allwinner V3s
 - **Pages.** An incoming SIP call from an allowed number (from the pager's own
   SIP server only, by default) is answered at once on the speaker; the
   amplifier's relay is on while there is sound. Other callers are declined.
-- **The screen.** The patient (name, room, bed, doctor), the clock and the
+- **The screen.** The patient (name, room, bed, doctor) with a red badge for
+  an allergy and an amber one for a blood sugar risk, the clock and the
   Jalali and Gregorian date; a red line when SIP or the network is down, so
   the pager never stops calling unseen. The extension and address are in the
   menu (SIP status, Network). Persian (right to left) or English; two themes,
   Classic and Modern, in the style of the network audio panel (IoTCPlusPlus).
+- **Patient from the server.** The nurse call server sends the patient by
+  MQTT; nobody types anything on the pager (see below).
 - **Patient details.** Hold CPR Done for 5 s: admission date, allergies (in
-  red), fall risk (in its colour), diet and a note. Any key closes the page,
+  red), blood sugar (amber), fall risk (in its colour), diet and a note. Any key closes the page,
   and so do 25 s; Call and CPR still call at once. Not over a call or a page.
 - **Soft keys.** The four keys under the screen have no labels: the bar at the
   bottom of the screen shows above each key what it does now. Left to right:
@@ -75,17 +78,48 @@ The SD card image (Ubuntu 24.04 armhf, the kernel, the program, its service):
 A broken settings file is not overwritten: the pager starts with the defaults
 and says so on the screen and in the web panel.
 
-## Patient file
+## Patient: MQTT from the nurse call server
 
-Until reception or the nurse call server's API writes it, the patient is a
-JSON file written by hand, `/var/lib/sippager/patient.json` (mode 0600, apart
-from the settings). The pager reads it again within 2 s of a change, without a
-restart. A missing or bad file shows "No patient entered"; the log says only
-which field is wrong, never what the file holds. Every field is text and may
-be left out; `fall_risk` is `low`, `medium` or `high`; other fields are
-ignored. A made-up example is `os-image/patient.example.json`:
+The server publishes each bed's patient, **retained**, QoS 1, on
+
+    sippager/<extension>/patient          (mqtt.topic; {extension}, {serial})
+
+as one JSON object; an **empty message discharges** the patient:
+
+    {
+      "room": "214", "bed": "3",
+      "name": "...", "doctor": "...",
+      "admitted": "1405/10/08",
+      "allergies": "Penicillin, latex",
+      "blood_sugar": "Diabetic, insulin",
+      "fall_risk": "high",
+      "diet": "Low salt", "note": "..."
+    }
+
+Every field is text and may be left out. `allergies` (red badge) and
+`blood_sugar` (amber badge; `true` also works) are shown on the home screen;
+leave them out when there is nothing. `fall_risk` is `low`, `medium` or
+`high`. Fields the pager does not know are ignored. A message that is not a
+valid patient is refused and the last patient stays; the log names the field,
+never a value.
+
+The broker is the SIP server's host (port 1883) unless `mqtt.host` names
+another, so a pager that calls already finds it; TLS (8883), a user name and a
+password are in the web panel, SIP tab. The pager publishes `online`
+(retained) on `sippager/<extension>/status`, and the broker publishes
+`offline` for it when it stops or is lost (its will, after about 45 s).
+
+The pager keeps the last patient in `/var/lib/sippager/patient.json` (mode
+0600), so it is shown after a restart before the broker answers. It writes the
+file only when the patient changed (the retained message comes again at every
+reconnect). For a test without a server, write the file by hand; it is read
+again within 2 s:
 
     sudo install -m 600 os-image/patient.example.json /var/lib/sippager/patient.json
+
+or publish it to the broker:
+
+    mosquitto_pub -h <broker> -t sippager/312/patient -r -f os-image/patient.example.json
 
 ## Settings file
 
@@ -102,5 +136,7 @@ them all. Some that are only in the file:
 - `input.debounce_ms` (50) and `input.settle_ms` (350): a key counts once
   it has been down 50 ms; a press ends after 350 ms with no key down, so a
   worn contact that opens for a moment is still one press
+- `mqtt`: `enabled`, `host` (empty: the SIP server), `port` (0: 1883 or
+  8883), `tls`, `ca_file`, `username`, `password`, `topic`, `status_topic`
 - `audio.mixer_init`: amixer commands run at start (DAC 63, Mic1 capture on)
 - `relay`: GPIO chip and line of the amplifier relay (PB3: `1c20800.pinctrl` 35)
