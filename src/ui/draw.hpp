@@ -101,6 +101,41 @@ struct Canvas {
         p.drawText(r, flags, QChar(ltrText || !rtl ? 0x200E : 0x200F) + shown);
         p.restore();
     }
+    // Wrapped text at the start edge, centred up and down, shrunk one pixel at
+    // a time until it fits; at `smallest`, cut with "…" (never silently).
+    // Returns the pixel size used.
+    qreal fit(const QRectF& r, const QString& value, const QFont& font, const QColor& colour, qreal smallest = 10) const {
+        QFont used(font);
+        const int flags = Qt::AlignVCenter | Qt::AlignAbsolute | Qt::TextWordWrap | (rtl ? Qt::AlignRight : Qt::AlignLeft);
+        const auto fits = [&](const QString& text) {
+            const QRectF needed = QFontMetricsF(used).boundingRect(QRectF(r.x(), r.y(), r.width(), 10000), flags, text);
+            return needed.height() <= r.height() + 0.5 && needed.width() <= r.width() + 0.5;
+        };
+        QString shown = QChar(rtl ? 0x200F : 0x200E) + value;
+        bool ok = false;
+        for (qreal size = font.pixelSize(); size >= smallest && !ok; size -= 1) {
+            used.setPixelSize(qRound(size));
+            ok = fits(shown);
+        }
+        if (!ok) {
+            used.setPixelSize(qRound(smallest));
+            QString cut = value;
+            while (!cut.isEmpty() && !fits(QChar(rtl ? 0x200F : 0x200E) + cut + QChar(0x2026))) cut.chop(1);
+            shown = QChar(rtl ? 0x200F : 0x200E) + cut.trimmed() + QChar(0x2026);
+        }
+        p.save();
+        p.setFont(used);
+        p.setPen(colour);
+        p.setLayoutDirection(rtl ? Qt::RightToLeft : Qt::LeftToRight);
+        p.setClipRect(r);
+        p.drawText(r, flags, shown);
+        p.restore();
+        return used.pixelSize();
+    }
+    // True when the text fits on one line of r's width.
+    static bool oneLine(const QRectF& r, const QString& value, const QFont& font) {
+        return QFontMetricsF(font).horizontalAdvance(value) <= r.width();
+    }
     // Wrapped text, centred, shrunk one pixel at a time until it fits.
     void paragraph(const QRectF& r, const QString& value, const QFont& font, const QColor& colour, qreal smallest = 11) const {
         QFont used(font);

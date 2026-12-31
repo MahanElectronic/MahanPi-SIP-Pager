@@ -456,6 +456,8 @@ ui::Model build(const State& st) {
     else if (st.registration == sip::Registration::Failed || st.registration == sip::Registration::Off)
         m.warning = tr("SIP not registered: nurse calls cannot go out");
     else if (!st.notice.empty()) m.warning = std::string(tr("Settings file")) + ": " + st.notice;
+    // The server cannot update the patient: what is shown may be old.
+    if (st.patientStale && st.patient.any()) m.staleNote = tr("Patient information is not being updated");
     const int open = s.menuOpenKey;
     m.hint = texts::persian() ? "برای منو، «" + keyName(open) + "» را " + texts::number(s.menuHoldSeconds) + " ثانیه نگه دارید"
                               : "Hold " + keyName(open) + " " + std::to_string(s.menuHoldSeconds) + " s for the menu";

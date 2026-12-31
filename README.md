@@ -109,6 +109,19 @@ password are in the web panel, SIP tab. The pager publishes `online`
 (retained) on `sippager/<extension>/status`, and the broker publishes
 `offline` for it when it stops or is lost (its will, after about 45 s).
 
+**The topic follows the SIP extension**, and the extension is the bed: when a
+pager moves to another bed, give it that bed's extension (on the SIP server
+and in the web panel), or it shows the old bed's patient. A server that would
+rather know pagers by their board serial can use `sippager/{serial}/patient`.
+
+When MQTT is on but the pager has not been connected for 2 minutes, the home
+screen says in amber that the patient information is not being updated (the
+red SIP line comes first). The last patient stays on the screen meanwhile.
+
+On the details page the allergies are always shown in full (the row grows to
+three lines); other long texts wrap, and anything that still cannot fit ends
+with "…", never cut silently.
+
 The pager keeps the last patient in `/var/lib/sippager/patient.json` (mode
 0600), so it is shown after a restart before the broker answers. It writes the
 file only when the patient changed (the retained message comes again at every

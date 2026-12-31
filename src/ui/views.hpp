@@ -52,6 +52,7 @@ struct Model {
     std::string patientMissing;
     std::string roomLabel, room, bedLabel, bed, doctorLabel, doctor;
     std::string warning;               // SIP or network down: a red line on the clock card
+    std::string staleNote;             // else: the patient may be out of date (amber)
     // An allergy and a blood sugar risk: badges on the patient card (empty: none).
     std::string allergyBadge, sugarBadge;      // with the detail: "Allergy: latex"
     std::string allergyShort, sugarShort;      // when both are shown: "Allergy"

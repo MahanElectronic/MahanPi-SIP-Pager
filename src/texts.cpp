@@ -97,6 +97,7 @@ const std::unordered_map<std::string, const char*>& table() {
         {"Diet", "رژیم غذایی"},
         {"Note", "توضیح"},
         {"Close", "بستن"},
+        {"Patient information is not being updated", "اطلاعات بیمار به‌روز نمی‌شود"},
         {"Connected", "وصل"},
         {"Connecting", "در حال اتصال"},
         {"Not connected", "وصل نیست"},

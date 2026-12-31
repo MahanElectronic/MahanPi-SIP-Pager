@@ -101,6 +101,18 @@ int main(int argc, char** argv) {
                 save(risk, folder, prefix + "home-allergy-sugar");
                 risk.patient.allergies.clear();
                 save(risk, folder, prefix + "home-sugar");
+                risk.patientStale = true;
+                save(risk, folder, prefix + "home-stale");
+                // Long texts: the allergies wrap and are never cut.
+                screen::State longer = patient;
+                longer.patient.allergies = fa ? "پنی‌سیلین، سفالوسپورین‌ها، لاتکس، ید و مواد حاجب، آسپرین و داروهای ضد التهاب غیر استروئیدی، بادام‌زمینی"
+                                              : "Penicillin, cephalosporins, latex, iodine contrast, aspirin and other NSAIDs, peanuts, shellfish";
+                longer.patient.note = fa ? "هر چهار ساعت قند خون گرفته شود؛ پیش از هر دارو با پزشک کشیک هماهنگ شود؛ همراه بیمار ناشنواست"
+                                         : "Check blood sugar every four hours; ask the doctor on duty before any drug; the companion is deaf";
+                longer.patient.diet = fa ? "کم‌نمک" : "Low salt";
+                save(longer, folder, prefix + "home-long");
+                longer.details = true;
+                save(longer, folder, prefix + "details-long");
                 patient.details = true;
                 save(patient, folder, prefix + "details-empty");
                 patient.patient.admitted = "1405/10/08";

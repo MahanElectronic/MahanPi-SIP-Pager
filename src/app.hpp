@@ -110,6 +110,7 @@ private:
     mqtt::Client::State mqttShown_ = mqtt::Client::State::Off;
     std::string mqttWhy_;              // why it is off (no broker, no extension)
     time_t patientReceivedAt_ = 0;
+    time_t mqttDownSince_ = 0;         // 0: connected (or MQTT off)
     bool details_ = false;
     time_t detailsUntil_ = 0;
     time_t lastActivity_ = 0;

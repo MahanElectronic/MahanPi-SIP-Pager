@@ -101,7 +101,7 @@ void paintHome(Canvas& c, const Model& m) {
             c.p.drawRoundedRect(r, radius(8), radius(8));
             c.p.restore();
             icon(c.p, QString::fromLatin1(iconName), c.at(x + 7, 97, 20, 20), ink, c.rtl);
-            c.text(c.at(x + 31, 88, width - 37, 38), qs(text), sized(c.fonts.bold, 14), ink, Canvas::Align::Start, Qt::ElideRight);
+            c.fit(c.at(x + 31, 89, width - 37, 36), qs(text), sized(c.fonts.bold, 14), ink, 10);
         };
         // A deep red (white text reads well on it) and the theme's amber (dark text).
         const QColor red(206, 38, 38), amber = color::warning();
@@ -128,17 +128,19 @@ void paintHome(Canvas& c, const Model& m) {
     c.text(c.at(50, 192, 52, 34), qs(m.doctorLabel), sized(c.fonts.regular, 12), color::dim());
     c.text(c.at(100, 192, 144, 34), value(m.doctor), sized(c.fonts.bold, 15), color::text());
 
-    // The clock, at the end edge; a red line when SIP or the network is down.
-    const bool problem = !m.warning.empty();
+    // The clock, at the end edge; a red line when SIP or the network is down,
+    // else an amber one when the patient may be out of date.
+    const bool problem = !m.warning.empty() || !m.staleNote.empty();
+    const QColor problemTone = !m.warning.empty() ? color::error() : color::warning();
     const QRectF clockCard = c.at(260, 50, 208, 178);
-    card(c, clockCard, problem ? color::error() : QColor());
+    card(c, clockCard, problem ? problemTone : QColor());
     const qreal ruleY = clockCard.top() + 112;
     if (classic()) goldRule(c.p, clockCard.left() + 16, clockCard.right() - 16, ruleY);
     else c.p.fillRect(QRectF(clockCard.left() + 16, ruleY, clockCard.width() - 32, 1), color::cardBorder());
     c.text(c.at(260, 56, 208, 70), qs(m.clock), sized(c.fonts.bold, 54), color::title(), Canvas::Align::Center, Qt::ElideNone, true);
     c.text(c.at(266, 128, 196, 28), qs(m.jalali), sized(c.fonts.bold, 15), color::text(), Canvas::Align::Center);
     if (problem) {
-        QColor wash = color::error();
+        QColor wash = problemTone;
         wash.setAlpha(40);
         const QRectF strip = c.at(268, 172, 192, 48);
         c.p.save();
@@ -147,8 +149,8 @@ void paintHome(Canvas& c, const Model& m) {
         c.p.setBrush(wash);
         c.p.drawRoundedRect(strip, radius(8), radius(8));
         c.p.restore();
-        icon(c.p, QStringLiteral("warning"), c.at(276, 184, 22, 22), color::error(), c.rtl);
-        c.text(c.at(302, 174, 154, 44), qs(m.warning), sized(c.fonts.bold, 13), color::error());
+        icon(c.p, QStringLiteral("warning"), c.at(276, 184, 22, 22), problemTone, c.rtl);
+        c.fit(c.at(302, 174, 154, 44), qs(!m.warning.empty() ? m.warning : m.staleNote), sized(c.fonts.bold, 13), problemTone, 10);
     } else {
         c.text(c.at(266, 174, 196, 26), qs(m.gregorian), sized(c.fonts.regular, 13), color::dim(), Canvas::Align::Center);
     }
@@ -160,39 +162,55 @@ void paintPatient(Canvas& c, const Model& m) {
     base(c, m, "person");
     const auto value = [&](const std::string& text) { return text.empty() ? QStringLiteral("—") : qs(text); };
     // The name, room and bed, doctor and the day of admission.
-    card(c, c.at(12, 48, 456, 50));
-    icon(c.p, QStringLiteral("person"), c.at(22, 52, 22, 22), color::iconIdle(), c.rtl);
-    c.text(c.at(52, 50, 236, 26), m.patientName.empty() ? qs(m.patientMissing) : qs(m.patientName), sized(c.fonts.bold, 17),
+    card(c, c.at(12, 48, 456, 46));
+    icon(c.p, QStringLiteral("person"), c.at(22, 51, 22, 22), color::iconIdle(), c.rtl);
+    c.text(c.at(52, 49, 236, 24), m.patientName.empty() ? qs(m.patientMissing) : qs(m.patientName), sized(c.fonts.bold, 17),
            m.patientName.empty() ? color::faint() : color::title());
-    c.text(c.at(52, 74, 236, 22), value(m.doctor), sized(c.fonts.regular, 13), color::text());
+    c.text(c.at(52, 71, 236, 21), value(m.doctor), sized(c.fonts.regular, 13), color::text());
     const std::string place = m.roomLabel + " " + (m.room.empty() ? "—" : m.room) + "   " + m.bedLabel + " " + (m.bed.empty() ? "—" : m.bed);
-    c.text(c.at(292, 50, 168, 26), qs(place), sized(c.fonts.bold, 14), color::text(), Canvas::Align::End);
-    c.text(c.at(292, 74, 168, 22), qs(m.admittedLabel + " " + (m.admitted.empty() ? "—" : m.admitted)), sized(c.fonts.regular, 13),
+    c.text(c.at(292, 49, 168, 24), qs(place), sized(c.fonts.bold, 14), color::text(), Canvas::Align::End);
+    c.text(c.at(292, 71, 168, 21), qs(m.admittedLabel + " " + (m.admitted.empty() ? "—" : m.admitted)), sized(c.fonts.regular, 13),
            color::dim(), Canvas::Align::End);
 
-    const auto row = [&](qreal x, qreal y, qreal width, qreal height, const char* iconName, const std::string& label,
-                         const QString& text, const QColor& tone, const QColor& border) {
-        card(c, c.at(x, y, width, height), border);
-        icon(c.p, QString::fromLatin1(iconName), c.at(x + 10, y + (height - 20) / 2, 20, 20),
-             border.isValid() ? tone : color::iconIdle(), c.rtl);
-        const qreal labelWidth = width > 300 ? 84 : 58;      // half-width rows keep more room for the value
-        c.text(c.at(x + 36, y, labelWidth, height), qs(label), sized(c.fonts.regular, 12), color::dim());
-        c.text(c.at(x + 36 + labelWidth - 2, y, width - labelWidth - 42, height), text, sized(c.fonts.bold, 14), tone,
-               Canvas::Align::Start, Qt::ElideRight);
-    };
-    // Allergies stand out in red; none known is dim.
+    // Allergies, in full: one line when they fit, else up to three smaller
+    // ones (the row grows); never cut silently.
     const bool allergic = !m.allergies.empty();
-    row(12, 102, 456, 38, "warning", m.allergiesLabel, allergic ? qs(m.allergies) : qs(m.allergiesNone),
-        allergic ? color::error() : color::dim(), allergic ? color::error() : QColor());
-    // Blood sugar (amber when at risk) and fall risk in its colour.
+    const QString allergyText = allergic ? qs(m.allergies) : qs(m.allergiesNone);
+    constexpr qreal allergyY = 98;
+    const QRectF allergyValue = c.at(140, allergyY, 320, 34);
+    const bool oneLine = Canvas::oneLine(allergyValue, allergyText, sized(c.fonts.bold, 14));
+    // Wrapped: as tall as the lines need at 13 px (two lines: 46), at most 60.
+    const qreal wrappedHeight = QFontMetricsF(sized(c.fonts.bold, 13))
+                                    .boundingRect(QRectF(0, 0, 320, 1000), Qt::TextWordWrap, allergyText).height();
+    const qreal allergyHeight = oneLine ? 36 : std::clamp(wrappedHeight + 8, 44.0, 60.0);
+    card(c, c.at(12, allergyY, 456, allergyHeight), allergic ? color::error() : QColor());
+    icon(c.p, QStringLiteral("warning"), c.at(22, allergyY + (allergyHeight - 20) / 2, 20, 20), allergic ? color::error() : color::iconIdle(), c.rtl);
+    c.text(c.at(48, allergyY, 88, allergyHeight), qs(m.allergiesLabel), sized(c.fonts.regular, 12), color::dim());
+    c.fit(c.at(140, allergyY + 2, 320, allergyHeight - 4), allergyText, sized(c.fonts.bold, oneLine ? 14 : 13),
+          allergic ? color::error() : color::dim());
+
+    // Blood sugar, fall risk and diet: three cells, the label over the value.
+    const qreal midY = allergyY + allergyHeight + 4;
+    const auto cell = [&](qreal x, const char* iconName, const std::string& label, const QString& text, const QColor& tone,
+                          bool marked) {
+        card(c, c.at(x, midY, 148, 36), marked ? tone : QColor());
+        icon(c.p, QString::fromLatin1(iconName), c.at(x + 8, midY + 8, 20, 20), marked ? tone : color::iconIdle(), c.rtl);
+        c.text(c.at(x + 34, midY + 1, 108, 14), qs(label), sized(c.fonts.regular, 10), color::dim());
+        c.fit(c.at(x + 34, midY + 14, 110, 21), text, sized(c.fonts.bold, 13), tone, 10);
+    };
     const bool sugarRisk = !m.sugar.empty();
-    row(12, 144, 224, 38, "drop", m.sugarLabel, sugarRisk ? qs(m.sugar) : qs(m.allergiesNone),
-        sugarRisk ? color::warning() : color::dim(), sugarRisk ? color::warning() : QColor());
+    cell(12, "drop", m.sugarLabel, sugarRisk ? qs(m.sugar) : qs(m.allergiesNone), sugarRisk ? color::warning() : color::dim(), sugarRisk);
     const QColor fallTone = m.fallLevel == 3 ? color::error() : m.fallLevel == 2 ? color::warning() : m.fallLevel == 1 ? color::success() : color::dim();
-    row(244, 144, 224, 38, "person", m.fallLabel, value(m.fall), fallTone, m.fallLevel >= 2 ? fallTone : QColor());
-    // The diet and a note.
-    row(12, 186, 224, 42, "list", m.dietLabel, value(m.diet), color::text(), QColor());
-    row(244, 186, 224, 42, "info", m.noteLabel, value(m.note), color::text(), QColor());
+    cell(166, "person", m.fallLabel, value(m.fall), fallTone, m.fallLevel >= 2);
+    cell(320, "list", m.dietLabel, value(m.diet), m.diet.empty() ? color::dim() : color::text(), false);
+
+    // The note, wrapped into what is left, across the whole row (the icon
+    // says what it is; the label only when there is no note).
+    const qreal noteY = midY + 40, noteHeight = 228 - noteY;
+    card(c, c.at(12, noteY, 456, noteHeight));
+    icon(c.p, QStringLiteral("info"), c.at(22, noteY + (noteHeight - 20) / 2, 20, 20), color::iconIdle(), c.rtl);
+    if (m.note.empty()) c.text(c.at(48, noteY, 400, noteHeight), qs(m.noteLabel + ": —"), sized(c.fonts.regular, 12), color::dim());
+    else c.fit(c.at(48, noteY + 1, 412, noteHeight - 2), qs(m.note), sized(c.fonts.bold, 13), color::text());
     finish(c, m);
 }
 

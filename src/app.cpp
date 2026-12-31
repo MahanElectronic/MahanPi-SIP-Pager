@@ -567,6 +567,10 @@ void App::tick() {
     // The details close by themselves, and when a call or a page starts.
     if (details_ && (now >= detailsUntil_ || board_.any() || phone_.pageActive())) { details_ = false; changed = true; }
     if (ticks_ % 8 == 0) readPatient();
+    // MQTT on but not connected: since when (the patient may grow old).
+    const bool mqttUp = mqttWhy_.empty() && mqtt_.state() == mqtt::Client::State::Connected;
+    if (!settings_.mqttEnabled || mqttUp) mqttDownSince_ = 0;
+    else if (!mqttDownSince_) mqttDownSince_ = now;
     if (mqtt_.state() == mqtt::Client::State::Failed && mqttRetryAt_ && now >= mqttRetryAt_) {
         mqttRetryAt_ = 0;
         mqtt_.retry();
@@ -616,6 +620,7 @@ screen::State App::state(time_t now) const {
     st.flash = flash_;
     st.patient = patientFile_.info();
     st.mqtt = mqttText();
+    st.patientStale = mqttDownSince_ && now - mqttDownSince_ >= 120;
     st.details = details_;
     return st;
 }
