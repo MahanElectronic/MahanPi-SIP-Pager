@@ -153,11 +153,10 @@ Settings defaults() {
     Settings s;
     // The keys of the old board's device tree (Old design/.../sun8i-v3s-licheepi-zero.dts):
     // call 115, cpr 114, done 353, CPR Done 352, WC 1, Under Pillow 28,
-    // wc cancel 103, and seven unnamed keys 130 to 136 at 1.6 to 2.8 V.
-    // The 6.12 LRADC driver reads 0 to 2.0 V only (two thirds of its 3.0 V
-    // reference; the test bench, 2026-12-31): 130 (1.6 V) and 131 (1.8 V) are
-    // read at best, and the press detection itself has a threshold near 1.9 V
-    // (a 2.04 V key was never seen on the LCD board).
+    // wc cancel 103, and seven unnamed keys 130 to 136 at 1.6 to 2.8 V. Those
+    // seven are out of the device tree now (no panel has them, the user,
+    // 2026-12-31): the 6.12 LRADC driver reads 0 to 2.0 V only and its press
+    // detection has a threshold near 1.9 V (the test bench, 2026-12-31).
     // The pager on the test bench (6.12, 2026-12-31) has four keys, right
     // to left: CPR Done 352 (0.76-0.89 V), Done 353 (0.57-0.63 V), CPR 114
     // (0.35 V), Call 115 (0.13 V). WC, WC cancel and Under Pillow are not on
@@ -167,17 +166,13 @@ Settings defaults() {
     // menu; there Done is next, CPR Done is OK and Call is back (WC cancel
     // too, where there is one). CPR is never a menu key: it always calls.
     // Hold CPR Done 5 s for the patient's details (detailsKey).
-    // 130 to 132 work the menu where they are read.
     const std::pair<int, const char*> table[] = {
         {115, "raise:call"}, {28, "raise:pillow"}, {1, "raise:wc"}, {114, "raise:cpr"},
         {353, "clear:call,pillow"}, {352, "clear:cpr"}, {103, "clear:wc"},
-        {130, "menu:down"}, {131, "menu:ok"}, {132, "menu:back"},
-        {133, "none"}, {134, "none"}, {135, "none"}, {136, "none"},
     };
     for (const auto& [code, text] : table) s.keys[code] = parseKeyAction(text);
     using T = KeyAction::Type;
-    s.menuKeys = {{353, T::MenuDown}, {352, T::MenuOk}, {115, T::MenuBack}, {103, T::MenuBack},
-                  {130, T::MenuDown}, {131, T::MenuOk}, {132, T::MenuBack}};
+    s.menuKeys = {{353, T::MenuDown}, {352, T::MenuOk}, {115, T::MenuBack}, {103, T::MenuBack}};
     // The codec's mixer as the 6.12 kernel leaves it is not what a call needs
     // (amixer on the LCD board, 6.12.121, 2026-12-31): the headphone output
     // from the DAC directly, unmuted, the DAC at full scale; Mic1 into the

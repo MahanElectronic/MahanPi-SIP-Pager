@@ -214,8 +214,9 @@
 
 /*
  * The old table, nominal voltages. The driver reads 0-2.0 V (two thirds of
- * the 3.0 V reference) and picks the closest entry, so the keys above about
- * 1.9 V (button-2000 to button-2800) cannot be told apart, if seen at all.
+ * the 3.0 V reference) and picks the closest entry. The old table's seven
+ * unnamed keys at 1.6-2.8 V (codes 130-136) are gone: no panel has them,
+ * and above about 1.9 V the driver sees nothing (the user, 2026-12-31).
  * The pager's four front keys, left to right, measured while held down:
  * 115 at 0.13-0.25 V, 114 at 0.35 V, 353 at 0.55-0.95 V (worn contact),
  * 352 at 0.76-0.89 V. debounce-interval is not read by the driver: patch 0012
@@ -288,61 +289,5 @@
 		channel = <0>;
 		debounce-interval = <100>;
 		voltage = <1400000>;
-	};
-
-	button-1600 {
-		label = "key-1600";
-		linux,code = <130>;
-		channel = <0>;
-		debounce-interval = <100>;
-		voltage = <1600000>;
-	};
-
-	button-1800 {
-		label = "key-1800";
-		linux,code = <131>;
-		channel = <0>;
-		debounce-interval = <100>;
-		voltage = <1800000>;
-	};
-
-	button-2000 {
-		label = "key-2000";
-		linux,code = <132>;
-		channel = <0>;
-		debounce-interval = <100>;
-		voltage = <2000000>;
-	};
-
-	button-2200 {
-		label = "key-2200";
-		linux,code = <133>;
-		channel = <0>;
-		debounce-interval = <100>;
-		voltage = <2200000>;
-	};
-
-	button-2400 {
-		label = "key-2400";
-		linux,code = <134>;
-		channel = <0>;
-		debounce-interval = <100>;
-		voltage = <2400000>;
-	};
-
-	button-2600 {
-		label = "key-2600";
-		linux,code = <135>;
-		channel = <0>;
-		debounce-interval = <100>;
-		voltage = <2600000>;
-	};
-
-	button-2800 {
-		label = "key-2800";
-		linux,code = <136>;
-		channel = <0>;
-		debounce-interval = <100>;
-		voltage = <2800000>;
 	};
 };
