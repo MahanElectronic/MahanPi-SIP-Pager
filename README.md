@@ -105,8 +105,9 @@ one. `fall_risk` is `low`, `medium` or `high`.
 patient without an allergy or a blood sugar risk (the field left out, empty,
 `false`, `[]` or `"none"`), the details page says "فاقد گزارش ریسک" (no risk
 reported). With no patient it shows "—". A field that is there but cannot be
-read (a wrong type) shows "خوانده نشد" in amber, and the rest of the patient
-is still shown.
+read (a wrong type) shows "خوانده نشد" in amber, on the details page and as
+an amber badge on the home screen ("آلرژی: خوانده نشد"), so that no badge
+never stands for "unknown"; the rest of the patient is still shown.
 
 Limits: allergies and note 1000 bytes (about 500 Persian letters), diet and
 blood sugar 256, name and doctor 128, the message 16 KB. Longer text is cut on

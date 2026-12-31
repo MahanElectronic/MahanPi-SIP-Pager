@@ -227,12 +227,20 @@ static void patientFields(ui::Model& m, const patient::Info& p) {
     m.bed = texts::digits(p.bed);
     m.doctorLabel = tr("Doctor");
     m.doctor = p.doctor;
-    // An allergy or a blood sugar risk: badges anyone sees at a glance.
-    if (!p.allergies.empty()) {
+    // An allergy or a blood sugar risk: badges anyone sees at a glance. A
+    // field the server sent but the pager could not read gets an amber badge
+    // too, so that no badge never stands for "unknown".
+    if (p.problem("allergies")) {
+        m.allergyBadge = m.allergyShort = std::string(tr("Allergy")) + ": " + tr("Could not be read");
+        m.allergyUnread = true;
+    } else if (!p.allergies.empty()) {
         m.allergyShort = tr("Allergy");
         m.allergyBadge = m.allergyShort + ": " + p.allergies;
     }
-    if (p.bloodSugarRisk) {
+    if (p.problem("blood_sugar")) {
+        m.sugarBadge = m.sugarShort = std::string(tr("Sugar")) + ": " + tr("Could not be read");
+        m.sugarUnread = true;
+    } else if (p.bloodSugarRisk) {
         m.sugarShort = tr("Sugar risk");
         m.sugarBadge = p.bloodSugar.empty() ? m.sugarShort : m.sugarShort + ": " + texts::digits(p.bloodSugar);
     }

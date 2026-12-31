@@ -57,6 +57,7 @@ struct Model {
     // An allergy and a blood sugar risk: badges on the patient card (empty: none).
     std::string allergyBadge, sugarBadge;      // with the detail: "Allergy: latex"
     std::string allergyShort, sugarShort;      // when both are shown: "Allergy"
+    bool allergyUnread = false, sugarUnread = false;   // the badge says "could not be read" (amber)
     // Patient (the details page): the rows under the name, room, bed and doctor.
     std::string admittedLabel, admitted;
     // Tone: 0 nothing reported or no patient (dim), 1 a risk, 2 could not be read.

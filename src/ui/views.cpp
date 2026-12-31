@@ -87,7 +87,7 @@ void paintHome(Canvas& c, const Model& m) {
         else
             c.text(c.at(24, 84, 216, 36), qs(m.patientName), sized(c.fonts.bold, 21), color::title());
     } else {
-        card(c, patient, allergy ? color::error() : color::warning());
+        card(c, patient, allergy && !m.allergyUnread ? color::error() : color::warning());
         icon(c.p, QStringLiteral("person"), c.at(22, 57, 20, 20), color::iconIdle(), c.rtl);
         c.text(c.at(48, 52, 196, 30), m.patientName.empty() ? qs(m.patientMissing) : qs(m.patientName),
                sized(c.fonts.bold, 18), m.patientName.empty() ? color::faint() : color::title());
@@ -103,14 +103,16 @@ void paintHome(Canvas& c, const Model& m) {
             icon(c.p, QString::fromLatin1(iconName), c.at(x + 7, 97, 20, 20), ink, c.rtl);
             c.fit(c.at(x + 31, 89, width - 37, 36), qs(text), sized(c.fonts.bold, 14), ink, 10);
         };
-        // A deep red (white text reads well on it) and the theme's amber (dark text).
+        // A deep red (white text reads well on it) and the theme's amber (dark
+        // text); an allergy that could not be read is amber.
         const QColor red(206, 38, 38), amber = color::warning();
         const QColor onRed(255, 255, 255), onAmber(24, 18, 6);
+        const QColor allergyFill = m.allergyUnread ? amber : red, allergyInk = m.allergyUnread ? onAmber : onRed;
         if (allergy && sugar) {
-            badge(20, 108, "warning", m.allergyShort, red, onRed);
+            badge(20, 108, "warning", m.allergyShort, allergyFill, allergyInk);
             badge(136, 108, "drop", m.sugarShort, amber, onAmber);
         } else if (allergy) {
-            badge(20, 224, "warning", m.allergyBadge, red, onRed);
+            badge(20, 224, "warning", m.allergyBadge, allergyFill, allergyInk);
         } else {
             badge(20, 224, "drop", m.sugarBadge, amber, onAmber);
         }

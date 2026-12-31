@@ -135,6 +135,18 @@ int main(int argc, char** argv) {
                 save(plain, folder, prefix + "details-unread");
                 plain.details = false;
                 save(plain, folder, prefix + "home-unread");
+                plain.patient.problems = {"allergies", "blood_sugar"};
+                save(plain, folder, prefix + "home-unread-both");
+                plain.patient.problems = {"allergies"};
+                plain.patient.bloodSugar = fa ? "دیابتی" : "Diabetic";
+                plain.patient.bloodSugarRisk = true;
+                save(plain, folder, prefix + "home-unread-sugar");
+                plain.patient.bloodSugar.clear();
+                plain.patient.bloodSugarRisk = false;
+                plain.patient.problems = {"blood_sugar"};
+                plain.patient.allergies = fa ? "پنی‌سیلین" : "Penicillin";
+                save(plain, folder, prefix + "home-sugar-unread");
+                plain.patient.allergies.clear();
                 plain.patient.problems.clear();
                 plain.patientRefused = true;
                 save(plain, folder, prefix + "home-refused");
