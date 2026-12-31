@@ -65,7 +65,8 @@ void testSettings() {
     CHECK(d.keys.at(353).type == T::Clear && d.keys.at(353).clears.size() == 2);
     CHECK(d.keys.at(352).type == T::Clear && d.keys.at(352).clears.size() == 1 && d.keys.at(352).clears[0] == Alert::Cpr);
     CHECK(d.keys.at(103).type == T::Clear && d.keys.at(103).clears[0] == Alert::Wc);
-    CHECK_EQ(d.keys.size(), 14u);
+    CHECK_EQ(d.keys.size(), 7u);      // 130-136 are out of the device tree
+    CHECK(!d.keys.count(130) && !d.menuKeys.count(130));
     CHECK_EQ(d.menuOpenKey, 353);
     CHECK(d.menuKeys.at(353) == T::MenuDown && d.menuKeys.at(352) == T::MenuOk && d.menuKeys.at(115) == T::MenuBack);
     CHECK(d.menuKeys.at(103) == T::MenuBack);
