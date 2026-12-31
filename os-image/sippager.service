@@ -12,7 +12,10 @@ Type=notify
 NotifyAccess=main
 ExecStart=/opt/sippager/sippager --config /etc/sippager/config.json --state /var/lib/sippager --web /opt/sippager/web --fonts /opt/sippager/fonts
 Environment=QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0
-StateDirectory=sippager
+# linphone keeps its database under $HOME/.local/share/linphone: without
+# HOME and that folder its core does not start.
+Environment=HOME=/var/lib/sippager
+StateDirectory=sippager sippager/.local/share/linphone
 StateDirectoryMode=0700
 ConfigurationDirectory=sippager
 ConfigurationDirectoryMode=0700

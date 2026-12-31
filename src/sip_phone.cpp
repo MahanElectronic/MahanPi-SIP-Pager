@@ -1,5 +1,6 @@
 #include "sip_phone.hpp"
 #include <algorithm>
+#include <filesystem>
 #include <bctoolbox/list.h>
 #include <bctoolbox/port.h>
 #include <cctype>
@@ -53,6 +54,12 @@ bool Phone::apply(const config::Settings& settings) {
         linphone_core_cbs_set_call_state_changed(callbacks, onCallState);
         linphone_core_cbs_set_registration_state_changed(callbacks, onRegistration);
         // No configuration file: nothing (the password included) is written by linphone.
+        // linphone keeps its database in $HOME/.local/share/linphone and does not
+        // start its core without that folder (sippager.service sets HOME).
+        if (const char* home = getenv("HOME")) {
+            std::error_code ignored;
+            std::filesystem::create_directories(std::string(home) + "/.local/share/linphone", ignored);
+        }
         core_ = linphone_factory_create_core_3(factory, nullptr, nullptr, nullptr);
         if (!core_) {
             linphone_core_cbs_unref(callbacks);
@@ -70,6 +77,9 @@ bool Phone::apply(const config::Settings& settings) {
         linphone_core_enable_adaptive_rate_control(core_, TRUE);
         linphone_core_set_audio_jittcomp(core_, 120);
         linphone_core_enable_audio_adaptive_jittcomp(core_, TRUE);
+        // The board's kernel has no IPv6: with it on, no SIP socket opened
+        // ("Address family not supported", test bench 2026-12-31).
+        linphone_core_enable_ipv6(core_, FALSE);
         LinphoneTransports* transports = linphone_factory_create_transports(factory);
         linphone_transports_set_udp_port(transports, 5060);
         linphone_transports_set_tcp_port(transports, 5060);
@@ -119,7 +129,8 @@ void Phone::setupAudio(const config::Settings& s) {
         for (const auto& codec : s.codecs) wanted = wanted || lower(codec) == lower(mime);
         linphone_payload_type_enable(type, wanted ? TRUE : FALSE);
     }
-    bctbx_list_free(types);
+    // Each call hands out new payload type objects: unref them with the list.
+    bctbx_list_free_with_data(types, [](void* type) { linphone_payload_type_unref(static_cast<LinphonePayloadType*>(type)); });
 }
 
 void Phone::setupAccount(const config::Settings& s) {
@@ -239,7 +250,9 @@ std::vector<std::string> Phone::soundDevices() const {
     bctbx_list_t* list = linphone_core_get_sound_devices_list(core_);
     for (bctbx_list_t* item = list; item; item = bctbx_list_next(item))
         if (const char* name = static_cast<const char*>(bctbx_list_get_data(item))) names.push_back(name);
-    bctbx_list_free_with_data(list, bctbx_free);
+    // The list only: the names stay linphone's (the same pointers on every
+    // call; freeing them was a double free at each start on the pager).
+    bctbx_list_free(list);
     return names;
 }
 
