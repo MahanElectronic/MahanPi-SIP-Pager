@@ -10,8 +10,9 @@
  * Kernel: config-6.12-SIPPager (DRM built in), patches 0001-0010, 0011
  * (sun8i-mixer without mod_rate) and 0012 (lradc: longer first delay).
  *
- * No relay: the amplifier is always on (its Shutdown pin is tied high on
- * the board, the user, 2026-12-31). PB3, the old relay line, is P3 now.
+ * No relay: the amplifier (SSM2211) is always on: R79 (20K) holds its
+ * Shutdown pin low and R62 (to +5 V) is not fitted (the board's schematic;
+ * the user, 2026-12-31). PB3, the old relay line, is P3 now.
  *
  * The IO board (pager board J1 = MahanPi J10, J2 = J8; the user's schematics
  * of 2026-12-31). No nodes here yet; the pins stay GPIO, gpiochip0 line =
