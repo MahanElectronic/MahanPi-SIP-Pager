@@ -52,8 +52,11 @@ ln -s ../../fonts/Vazir-Bold.ttf "$stage/opt/sippager/web/fonts/Vazir-Bold.ttf"
 if [ -d "$here/os-image/overlay" ]; then cp -a "$here/os-image/overlay/." "$stage/"; fi
 
 # The libraries the program loads (Qt is inside it), amixer for the codec's
-# mixer, and gpiod to test the relay by hand.
-packages="alsa-utils liblinphone11t64 libevent-2.1-7t64 libssl3t64 libts0t64 libdrm2 libfontconfig1 libfreetype6 gpiod"
+# mixer, and gpiod to test the relay by hand. linphone-common holds the SIP
+# address grammars (/usr/share/belr/grammars): without it linphone aborts at
+# the first call ("Unable to load Identity Address grammar", test bench
+# 2026-12-31); liblinphone11t64 does not pull it in.
+packages="alsa-utils liblinphone11t64 linphone-common libevent-2.1-7t64 libssl3t64 libts0t64 libdrm2 libfontconfig1 libfreetype6 gpiod"
 
 mkdir -p "$(dirname "$OUT")"
 sudo "$IOT/os-image/build-image.sh" --boot "$BOOT" --modules "$MODULES" --overlay "$stage" \
