@@ -20,6 +20,11 @@ public:
     explicit CallLog(std::string path, size_t keep = 200) : path_(std::move(path)), keep_(keep) {}
     void load();
     void add(const Entry& entry);
+    // For a call dialled every 2 s: false, and nothing added, when the same
+    // kind, peer and result is there already since `since`. Otherwise one CPR
+    // nobody answers would push every other call out of the log, and wear
+    // the memory card.
+    bool addOnce(const Entry& entry, time_t since);
     std::vector<Entry> entries() const;           // newest first
     // How many entries of `kind` (empty: any) since local midnight of `now`.
     int today(time_t now, const std::string& kind, const std::string& result = std::string()) const;

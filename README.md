@@ -14,6 +14,9 @@ rebuilt for **Ubuntu 24.04** and the **6.12 kernel** on the Allwinner V3s
   violet, WC amber, CPR red). Priority: CPR, WC, then Call and Pillow. An
   unanswered call is hung up after `ring_timeout_seconds` and dialled again
   after `redial_seconds` until a nurse answers or the call is cancelled.
+  CPR waits for nothing: it ends a page or a lower call on the line, and is
+  dialled again every 2 seconds until somebody answers. The call log keeps
+  each result of one CPR once.
   Done cancels Call and Pillow, CPR Done cancels CPR, WC cancel cancels WC.
   For now the device tree reports only Call, CPR, Done and CPR Done: the IO
   board's three opto inputs (WC, Under Pillow, WC cancel) give a voltage that
@@ -64,7 +67,8 @@ rebuilt for **Ubuntu 24.04** and the **6.12 kernel** on the Allwinner V3s
 ## Building
 
 On an Ubuntu 24.04 PC (`qtbase5-dev`, `liblinphone-dev`, `libevent-dev`,
-`libssl-dev`):
+`libssl-dev`, and `linphone-common`, without which the program stops at the
+first incoming call):
 
     make            # build/host/sippager, for trying it on the PC
     make test       # the logic tests: settings, keys, nurse calls, menu, dates

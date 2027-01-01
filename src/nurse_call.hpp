@@ -15,6 +15,9 @@
 // - A higher call raised during a call ends that call and dials the higher
 //   one. Clearing the call being dialled ends it, and the next one on (if
 //   any) is dialled.
+// - CPR waits for nothing: a page on the line is ended for it, and it is
+//   dialled again after 2 s, not the redial time, until somebody answers.
+//   Once it is answered a page stays: that may be the team.
 // - Clear keys (Done, CPR Done, WC cancel) clear their calls.
 #include "config.hpp"
 #include <algorithm>
@@ -26,6 +29,7 @@
 namespace nurse_call {
 using config::Alert;
 constexpr int kCount = config::kAlertCount;
+constexpr int kCprRedialSeconds = 2;
 
 enum class Phase {
     Idle,           // no call on
@@ -41,10 +45,11 @@ enum class Phase {
 
 // What the SIP side must do now (one of them, or nothing).
 struct Command {
-    bool hangup = false;
+    bool hangup = false;        // the call this board placed
+    bool hangupPage = false;    // the page on the line, for CPR
     std::string dial;           // the extension or SIP user to call
     Alert alert = Alert::Call;  // the call it is for
-    bool any() const { return hangup || !dial.empty(); }
+    bool any() const { return hangup || hangupPage || !dial.empty(); }
 };
 
 class Board {
@@ -106,8 +111,10 @@ public:
         if (call_ == CallState::None) return;
         const bool talked = call_ == CallState::Talking;
         call_ = CallState::None;
-        if (hangingUpForSwitch_) retryAt_ = now;                // a higher call, or the next one
-        else if (!talked) retryAt_ = now + redialSeconds_;       // not answered: later
+        // A higher call, or the next one: at once. Also when it was raised while
+        // this call was ending by itself.
+        if (hangingUpForSwitch_ || (any() && top() != calling_)) retryAt_ = now;
+        else if (!talked) retryAt_ = now + redialAfter(calling_);   // not answered: later
         hangingUpForSwitch_ = false;
     }
 
@@ -115,6 +122,7 @@ public:
     // call (a page) has the line.
     Command next(time_t now, bool registered, bool lineBusy) {
         Command command;
+        if (!lineBusy) pageHangupSent_ = false;
         if (call_ != CallState::None) {
             if (!any() || top() != calling_) {
                 if (!hangupSent_) { command.hangup = true; hangupSent_ = true; hangingUpForSwitch_ = true; }
@@ -130,7 +138,12 @@ public:
         if (!any()) return command;
         const Alert alert = top();
         const int i = index(alert);
-        if (answered_[i] || extension_[i].empty() || !registered || lineBusy || now < retryAt_) return command;
+        if (answered_[i] || extension_[i].empty() || !registered || now < retryAt_) return command;
+        if (lineBusy) {
+            // Dialled when the page is gone: a few ms after this.
+            if (alert == Alert::Cpr && !pageHangupSent_) command.hangupPage = pageHangupSent_ = true;
+            return command;
+        }
         command.dial = extension_[i];
         command.alert = alert;
         calling_ = alert;
@@ -144,7 +157,7 @@ public:
     // The dial of next() could not start (no SIP, bad address): try later.
     void dialFailed(time_t now) {
         call_ = CallState::None;
-        retryAt_ = now + redialSeconds_;
+        retryAt_ = now + redialAfter(calling_);
     }
 
     // --- for the screen and the web panel ---
@@ -199,6 +212,9 @@ private:
     static int index(Alert alert) { return static_cast<int>(alert); }
     // Call and Pillow rank the same.
     static int rank(int i) { return i == index(Alert::Pillow) ? index(Alert::Call) : i; }
+    int redialAfter(Alert alert) const {
+        return alert == Alert::Cpr ? std::min(redialSeconds_, kCprRedialSeconds) : redialSeconds_;
+    }
 
     bool enabled_[kCount] = {true, true, true, true};
     std::string extension_[kCount];
@@ -211,7 +227,7 @@ private:
     CallState call_ = CallState::None;
     Alert calling_ = Alert::Call;
     time_t callSince_ = 0, talkSince_ = 0, retryAt_ = 0;
-    bool hangupSent_ = false, hangingUpForSwitch_ = false;
+    bool hangupSent_ = false, hangingUpForSwitch_ = false, pageHangupSent_ = false;
     unsigned attempts_ = 0;
 };
 }

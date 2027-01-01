@@ -247,6 +247,82 @@ void testNurseCall() {
     CHECK(!off.any());
 }
 
+// CPR while another call has the line, or nobody takes it.
+void testCprDuringACall() {
+    using nurse_call::Phase;
+    const config::Settings s = nurseSettings();
+
+    // A page is ended for CPR, once, and CPR is dialled as soon as it is gone.
+    nurse_call::Board b;
+    b.configure(s);
+    b.raise(Alert::Cpr, 10);
+    nurse_call::Command c = b.next(10, true, true);
+    CHECK(c.hangupPage && !c.hangup && c.dial.empty() && c.any());
+    CHECK(!b.next(10, true, true).any());
+    c = b.next(10, true, false);
+    CHECK_EQ(c.dial, std::string("300"));
+    CHECK(!c.hangupPage);
+    // Answered: the page that follows stays. It may be the team.
+    b.connected(12);
+    b.ended(20);
+    CHECK(!b.next(21, true, true).any());
+    CHECK(b.phase(21, true, true) == Phase::Answered);
+    // Pressed again during that page: ended for it too.
+    b.raise(Alert::Cpr, 30);
+    CHECK(b.next(30, true, true).hangupPage);
+
+    // A page is not ended for a CPR that cannot be dialled, nor for other calls.
+    nurse_call::Board n;
+    n.configure(s);
+    n.raise(Alert::Cpr, 10);
+    CHECK(!n.next(10, false, true).any());
+    config::Settings none = s;
+    none.alerts[3].extension.clear();
+    nurse_call::Board e;
+    e.configure(none);
+    e.raise(Alert::Cpr, 10);
+    CHECK(!e.next(10, true, true).any());
+    for (Alert alert : {Alert::Call, Alert::Pillow, Alert::Wc}) {
+        nurse_call::Board o;
+        o.configure(s);
+        o.raise(alert, 10);
+        CHECK(!o.next(10, true, true).any());
+    }
+
+    // Refused (the team's phones are busy), not answered, or not placed: again after 2 s.
+    nurse_call::Board r;
+    r.configure(s);
+    r.raise(Alert::Cpr, 10);
+    CHECK(!r.next(10, true, false).dial.empty());
+    r.ended(11);
+    CHECK_EQ(r.redialAt(), 13);
+    CHECK(r.phase(12, true, false) == Phase::WaitingRedial);
+    CHECK(!r.next(12, true, false).any());
+    CHECK_EQ(r.next(13, true, false).dial, std::string("300"));
+    CHECK(r.next(58, true, false).hangup);      // 45 s without an answer
+    r.ended(58);
+    CHECK_EQ(r.next(60, true, false).dial, std::string("300"));
+    r.dialFailed(60);
+    CHECK_EQ(r.redialAt(), 62);
+
+    // CPR raised while a lower call is ending by itself: no redial time first.
+    nurse_call::Board w;
+    w.configure(s);
+    w.raise(Alert::Call, 10);
+    CHECK(!w.next(10, true, false).dial.empty());
+    CHECK(w.next(55, true, false).hangup);      // its ring timeout
+    w.raise(Alert::Cpr, 55);
+    w.ended(56);
+    CHECK_EQ(w.next(56, true, false).dial, std::string("300"));
+    nurse_call::Board v;                        // refused in the same moment
+    v.configure(s);
+    v.raise(Alert::Call, 10);
+    v.next(10, true, false);
+    v.raise(Alert::Cpr, 11);
+    v.ended(11);
+    CHECK_EQ(v.next(11, true, false).dial, std::string("300"));
+}
+
 void testMenu() {
     menu::Menu m;
     config::Settings s = config::defaults();
@@ -437,6 +513,15 @@ void testLog() {
     CHECK_EQ(again.today(now, "page"), 1);
     CHECK_EQ(again.today(now, ""), 3);
     CHECK_EQ(again.today(now, "call", "cleared"), 1);
+    // An unanswered CPR, dialled every 2 s: each result once since it was raised.
+    CallLog cpr("");
+    cpr.add({now - 60, "cpr", "300", "not answered", 0});      // an earlier CPR
+    CHECK(cpr.addOnce({now, "cpr", "300", "not answered", 0}, now));
+    CHECK(!cpr.addOnce({now + 2, "cpr", "300", "not answered", 0}, now));
+    CHECK(cpr.addOnce({now + 4, "cpr", "300", "failed", 0}, now));
+    CHECK(!cpr.addOnce({now + 6, "cpr", "300", "not answered", 0}, now));
+    CHECK(cpr.addOnce({now + 60, "cpr", "300", "not answered", 0}, now + 50));      // raised again
+    CHECK_EQ(cpr.entries().size(), 4u);
     unlink(path.c_str());
     rmdir(folder);
 }
@@ -715,6 +800,7 @@ int main() {
     testPatient();
     testSettings();
     testNurseCall();
+    testCprDuringACall();
     testMenu();
     testSip();
     testAuth();

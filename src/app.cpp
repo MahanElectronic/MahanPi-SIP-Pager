@@ -557,6 +557,7 @@ void App::iterate() {
     const bool registered = phone_.registration() == sip::Registration::Ok;
     const nurse_call::Command command = board_.next(now, registered, phone_.pageActive());
     if (command.hangup) phone_.hangupOutgoing();
+    if (command.hangupPage) phone_.hangupPage();
     if (!command.dial.empty()) {
         if (phone_.dial(command.dial)) {
             calling_ = true;
@@ -564,12 +565,20 @@ void App::iterate() {
             callingExtension_ = command.dial;
             callConnectedAt_ = 0;
         } else {
-            std::cerr << "SIP: " << phone_.error() << std::endl;
             board_.dialFailed(now);
-            log_.add({now, config::alertCode(command.alert), command.dial, "failed", 0});
+            if (logAttempt({now, config::alertCode(command.alert), command.dial, "failed", 0}, command.alert))
+                std::cerr << "SIP: " << phone_.error() << std::endl;
         }
         repaint();
     }
+}
+
+// CPR is dialled every 2 s until somebody answers: each result of it once.
+bool App::logAttempt(const CallLog::Entry& entry, Alert alert) {
+    if (alert == Alert::Cpr && (entry.result == "not answered" || entry.result == "failed"))
+        return log_.addOnce(entry, board_.since(alert));
+    log_.add(entry);
+    return true;
 }
 
 void App::onPhone(sip::Phone::Event event, const std::string& text) {
@@ -589,8 +598,8 @@ void App::onPhone(sip::Phone::Event event, const std::string& text) {
             else if (!answered && (text == "Not Found" || text == "Not Acceptable" || text == "Unauthorized" ||
                                    text == "Forbidden" || text == "IO Error" || text == "Unknown"))
                 result = "failed";
-            log_.add({now, config::alertCode(callingAlert_), callingExtension_, result,
-                      answered ? static_cast<long long>(now - callConnectedAt_) : 0});
+            logAttempt({now, config::alertCode(callingAlert_), callingExtension_, result,
+                        answered ? static_cast<long long>(now - callConnectedAt_) : 0}, callingAlert_);
         }
         calling_ = false;
         board_.ended(now);

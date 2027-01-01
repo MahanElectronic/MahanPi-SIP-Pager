@@ -47,6 +47,7 @@ public:
 
     bool dial(const std::string& extension);    // false: no call placed (error())
     void hangupOutgoing();
+    void hangupPage();
     void hangupAll();
 
     bool started() const { return core_ != nullptr; }

@@ -33,6 +33,16 @@ void CallLog::add(const Entry& entry) {
     save();
 }
 
+bool CallLog::addOnce(const Entry& entry, time_t since) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto it = entries_.rbegin(); it != entries_.rend() && it->at >= since; ++it)
+            if (it->kind == entry.kind && it->peer == entry.peer && it->result == entry.result) return false;
+    }
+    add(entry);
+    return true;
+}
+
 void CallLog::save() const {
     if (path_.empty()) return;
     nlohmann::json list = nlohmann::json::array();

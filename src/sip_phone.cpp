@@ -181,7 +181,13 @@ void Phone::iterate() {
     if (toAnswer_) {
         LinphoneCall* call = toAnswer_;
         toAnswer_ = nullptr;
-        if (linphone_call_get_state(call) == LinphoneCallIncomingReceived) {
+        if (linphone_call_get_state(call) != LinphoneCallIncomingReceived) {
+            // The caller gave up.
+        } else if (outgoing_) {
+            // A nurse call was dialled in the meantime: it has the line.
+            linphone_call_decline(call, LinphoneReasonBusy);
+            emit(Event::PageDeclined, pagePeer_);
+        } else {
             if (linphone_call_accept(call) == 0) {
                 page_ = linphone_call_ref(call);
                 pageSince_ = time(nullptr);
@@ -229,6 +235,10 @@ bool Phone::dial(const std::string& extension) {
 
 void Phone::hangupOutgoing() {
     if (outgoing_) linphone_call_terminate(outgoing_);
+}
+
+void Phone::hangupPage() {
+    if (page_) linphone_call_terminate(page_);
 }
 
 void Phone::hangupAll() {

@@ -72,6 +72,7 @@ private:
     void raise(config::Alert alert, time_t now);
     void clear(const std::vector<config::Alert>& alerts, time_t now);
     void onPhone(sip::Phone::Event event, const std::string& text);
+    bool logAttempt(const CallLog::Entry& entry, config::Alert alert);     // false: in the log already
     void iterate();
     void tick();
     void message(const std::string& title, const std::string& body = std::string(), bool error = false, int seconds = 3);
